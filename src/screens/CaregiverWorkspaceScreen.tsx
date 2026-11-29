@@ -341,7 +341,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
   };
 
   useEffect(() => {
-    if (tab !== 'clients') return;
+    if (tab !== 'clients' && tab !== 'notifications') return;
     const timeout = setTimeout(() => { void loadServicios(); }, 0);
     return () => clearTimeout(timeout);
   }, [tab, user.id, user.token]);
@@ -496,8 +496,8 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
     <View style={styles.screen}>
       {tab === 'notifications' && (
         <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} style={styles.contentScroll}>
-          <Text style={styles.pageTitle}>Notificaciones</Text>
-          <Text style={styles.subtitle}>Solicitudes, opiniones y novedades de tu perfil.</Text>
+          <Text style={styles.pageTitle}>Panel</Text>
+          <Text style={styles.subtitle}>Resumen de tu disponibilidad, solicitudes y servicios.</Text>
           {!user.caregiverProfile?.verificado && (
             <Pressable onPress={() => onSelectTab('profile')} style={styles.verificationBanner}>
               <Text style={styles.verificationBannerTitle}>Verificación pendiente</Text>
@@ -518,6 +518,75 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
             </View>
             <View style={styles.countBadge}><Text style={styles.countText}>{realNotifications.length}</Text></View>
           </View>
+          <View style={styles.dashboardAvailabilityCard}>
+            <View style={styles.dashboardAvailabilityCopy}>
+              <Text style={styles.dashboardAvailabilityTitle}>
+                {profileDraft.disponible && user.caregiverProfile?.verificado ? 'Disponible' : 'No disponible'}
+              </Text>
+              <Text style={styles.dashboardAvailabilityHint}>
+                {user.caregiverProfile?.verificado
+                  ? profileDraft.disponible
+                    ? 'Tu perfil aparece en cuidadores cercanos.'
+                    : 'Activa tu disponibilidad para recibir solicitudes.'
+                  : 'Completa tu verificación para activar el servicio.'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: profileDraft.disponible && !!user.caregiverProfile?.verificado }}
+              onPress={() => {
+                if (!user.caregiverProfile?.verificado) {
+                  onSelectTab('profile');
+                  showLocalizedAlert(language, 'Verificación requerida', 'Completa tu verificación desde tu Perfil.');
+                  return;
+                }
+                const next = !profileDraft.disponible;
+                setProfileDraft((draft) => ({ ...draft, disponible: next }));
+                onUpdateUser({ ...user, caregiverProfile: { ...user.caregiverProfile!, disponible: next } });
+                onAvailabilityChange?.(next);
+                if (user.caregiverProfile.apiId) {
+                  void updateCuidadorDisponible(user.caregiverProfile.apiId, next, user.token)
+                    .catch((error) => setProfileError(error instanceof Error ? error.message : 'No se pudo actualizar disponibilidad.'));
+                }
+              }}
+              style={[
+                styles.switchTrack,
+                profileDraft.disponible && styles.switchTrackOn,
+                !user.caregiverProfile?.verificado && styles.switchTrackDisabled,
+              ]}
+            >
+              <View style={[styles.switchThumb, profileDraft.disponible && styles.switchThumbOn]} />
+            </Pressable>
+          </View>
+          <View style={styles.dashboardSectionHeader}>
+            <Text style={styles.dashboardSectionTitle}>Servicios próximos</Text>
+            <Pressable accessibilityRole="button" onPress={() => onSelectTab('clients')}>
+              <Text style={styles.dashboardSectionAction}>Ver solicitudes</Text>
+            </Pressable>
+          </View>
+          {serviciosLoading ? <ActivityIndicator color={colors.tealDark} style={{ marginTop: 12 }} /> : null}
+          {!serviciosLoading && shownServicios.filter((service) => service.estado === 'activo').length === 0 && (
+            <Text style={styles.demoNote}>No tienes servicios activos o próximos.</Text>
+          )}
+          {shownServicios
+            .filter((service) => service.estado === 'activo')
+            .slice(0, 3)
+            .map((service) => (
+              <Pressable
+                accessibilityRole="button"
+                key={service.id}
+                onPress={() => onOpenPaciente(service.abuelo_id)}
+                style={styles.dashboardServiceCard}
+              >
+                <View style={styles.dashboardServiceCopy}>
+                  <Text style={styles.dashboardServiceName}>{service.abuelo_nombre ?? `Paciente ${service.abuelo_id}`}</Text>
+                  <Text style={styles.dashboardServiceMeta}>{formatServiceDate(service.inicio)} → {formatServiceDate(service.fin)}</Text>
+                </View>
+                <Text style={styles.dashboardServiceStatus}>
+                  {service.aceptado_por_cuidador ? 'Aceptado' : 'Pendiente'}
+                </Text>
+              </Pressable>
+            ))}
           {unansweredCount > 0 && (
             <Pressable
               accessibilityRole="button"
@@ -1235,6 +1304,18 @@ const styles = createThemedStyles(() => StyleSheet.create({
   switchTrackDisabled: { opacity: 0.45 },
   switchThumb: { width: 24, height: 24, borderRadius: 12, backgroundColor: profilePalette.surface },
   switchThumbOn: { marginLeft: 20 },
+  dashboardAvailabilityCard: { alignItems: 'center', backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginTop: 12, padding: 14 },
+  dashboardAvailabilityCopy: { flex: 1, paddingRight: 12 },
+  dashboardAvailabilityTitle: { color: profilePalette.ink, fontSize: 13, fontWeight: '800' },
+  dashboardAvailabilityHint: { color: profilePalette.secondary, fontSize: 10, lineHeight: 15, marginTop: 4 },
+  dashboardSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, marginTop: 20 },
+  dashboardSectionTitle: { color: profilePalette.ink, fontSize: 14, fontWeight: '800' },
+  dashboardSectionAction: { color: profilePalette.primary, fontSize: 10, fontWeight: '800' },
+  dashboardServiceCard: { alignItems: 'center', backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 14, borderWidth: 1, flexDirection: 'row', marginBottom: 8, padding: 12 },
+  dashboardServiceCopy: { flex: 1, paddingRight: 8 },
+  dashboardServiceName: { color: profilePalette.ink, fontSize: 12, fontWeight: '800' },
+  dashboardServiceMeta: { color: profilePalette.secondary, fontSize: 9, lineHeight: 14, marginTop: 4 },
+  dashboardServiceStatus: { backgroundColor: profilePalette.light, borderRadius: 10, color: profilePalette.primary, fontSize: 9, fontWeight: '800', overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 6 },
   verificationBanner: { backgroundColor: colors.highlightSoft, borderColor: colors.gold, borderRadius: 14, borderWidth: 1, marginTop: 14, padding: 13 },
   verificationBannerTitle: { color: colors.tealDark, fontSize: 12, fontWeight: '800' },
   verificationBannerText: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 5 },

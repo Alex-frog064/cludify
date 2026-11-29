@@ -26,7 +26,6 @@ import {
   ShieldCheck,
   Sun,
   Trash2,
-  UserRoundPlus,
   UserRound,
 } from 'lucide-react-native';
 import { updateUsuario } from '../api/auth';
@@ -75,7 +74,7 @@ export function ProfileScreen({
   onOpenAppointments,
   embedded = false,
 }: Props) {
-  const { themeMode, language, notifications, updateSettings, persistenceError } = useAppSettings();
+  const { themeMode, language, notifications, updateSettings, setLanguage, persistenceError } = useAppSettings();
   const [page, setPage] = useState<SettingsPage | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -234,25 +233,22 @@ export function ProfileScreen({
             </View>
             <ChevronRight color={colors.line} size={20} strokeWidth={1.8} />
           </Pressable>
-          {!!dependentsContent && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setPage('dependents')}
-              style={({ pressed }) => [styles.addDependentButton, pressed && styles.pressed]}
-            >
-              <UserRoundPlus color={colors.white} size={17} strokeWidth={2} />
-              <Text style={styles.addDependentText}>Agregar persona mayor</Text>
-            </Pressable>
-          )}
         </>
       )}
 
-      <Text style={styles.sectionTitle}>Cuenta</Text>
+      <Text style={styles.sectionTitle}>{user.role === 'caregiver' ? 'Perfil profesional' : 'Cuenta'}</Text>
       <View style={styles.groupCard}>
         {onEditProfile && (
           <SettingsRow
             icon={<UserRound color={colors.ink} size={19} strokeWidth={1.8} />}
-            title="Editar perfil"
+            title={user.role === 'caregiver' ? 'Editar perfil y tarifas' : 'Editar perfil'}
+            onPress={() => (onEditProfile ? closeAnd(onEditProfile) : setPage('profile'))}
+          />
+        )}
+        {user.role === 'caregiver' && (
+          <SettingsRow
+            icon={<CalendarDays color={colors.ink} size={19} strokeWidth={1.8} />}
+            title="Especialidades y disponibilidad"
             onPress={() => (onEditProfile ? closeAnd(onEditProfile) : setPage('profile'))}
           />
         )}
@@ -293,22 +289,41 @@ export function ProfileScreen({
           title="Idioma"
           subtitle={languageNames[language]}
           onPress={() => setPage('language')}
-          last
+          last={user.role !== 'caregiver'}
         />
+        {user.role === 'caregiver' && (
+          <SettingsRow
+            icon={<MapPin color={colors.ink} size={19} strokeWidth={1.8} />}
+            title="Zona de cobertura"
+            subtitle="Ubicación y área de servicio"
+            onPress={() => (onOpenLocations ? openTab('profile', onOpenLocations) : setPage('locations'))}
+            last
+          />
+        )}
       </View>
 
-      <Text style={styles.sectionTitle}>Preferencias</Text>
+      <Text style={styles.sectionTitle}>{user.role === 'caregiver' ? 'Servicios' : 'Preferencias'}</Text>
       <View style={styles.groupCard}>
-        <SettingsRow
-          icon={<MapPin color={colors.ink} size={19} strokeWidth={1.8} />}
-          title="Direcciones y ubicaciones"
-          onPress={() => setPage('locations')}
-        />
-        <SettingsRow
-          icon={<CalendarDays color={colors.ink} size={19} strokeWidth={1.8} />}
-          title="Mis citas y horarios"
-          onPress={() => setPage('appointments')}
-        />
+        {user.role === 'caregiver' ? (
+          <SettingsRow
+            icon={<CalendarDays color={colors.ink} size={19} strokeWidth={1.8} />}
+            title="Solicitudes y agenda"
+            onPress={() => openTab('clients')}
+          />
+        ) : (
+          <>
+            <SettingsRow
+              icon={<MapPin color={colors.ink} size={19} strokeWidth={1.8} />}
+              title="Direcciones y ubicaciones"
+              onPress={() => setPage('locations')}
+            />
+            <SettingsRow
+              icon={<CalendarDays color={colors.ink} size={19} strokeWidth={1.8} />}
+              title="Mis citas y horarios"
+              onPress={() => setPage('appointments')}
+            />
+          </>
+        )}
         <SettingsRow
           icon={<Info color={colors.ink} size={19} strokeWidth={1.8} />}
           title="Sobre nosotros"
@@ -448,7 +463,14 @@ export function ProfileScreen({
               accessibilityRole="radio"
               accessibilityState={{ checked: language === option }}
               key={option}
-              onPress={() => void updatePreference({ language: option })}
+              onPress={() => {
+                void setLanguage(option).catch((error) => {
+                  Alert.alert(
+                    translateText('No se pudo guardar', language),
+                    error instanceof Error ? error.message : translateText('Intenta de nuevo.', language),
+                  );
+                });
+              }}
               style={[styles.languageOption, option === 'en' && styles.languageOptionLast]}
             >
               <Text style={styles.rowTitle}>{languageNames[option]}</Text>
@@ -697,8 +719,6 @@ const styles = createThemedStyles(() => StyleSheet.create({
   roleBadge: { alignSelf: 'flex-start', backgroundColor: colors.teal, borderRadius: 12, marginTop: 7, paddingHorizontal: 9, paddingVertical: 5 },
   roleBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   dependentsCard: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginBottom: 5, minHeight: 69, paddingHorizontal: 13 },
-  addDependentButton: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: colors.teal, borderRadius: 12, flexDirection: 'row', gap: 8, marginBottom: 5, minHeight: 42, paddingHorizontal: 14 },
-  addDependentText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   dependentAvatars: { flexDirection: 'row', minWidth: 43 },
   dependentAvatar: { alignItems: 'center', backgroundColor: colors.tealPale, borderColor: colors.surface, borderRadius: 18, borderWidth: 2, height: 36, justifyContent: 'center', width: 36 },
   dependentAvatarOverlap: { marginLeft: -11 },

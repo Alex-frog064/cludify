@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, useWindowDimensions, View , StyleSheet} from 'react-native';
-import { House, MessageCircle, Search, UserRound } from 'lucide-react-native';
+import { CalendarDays, House, MessageCircle, Search, UserRound } from 'lucide-react-native';
 import { secondaryColors as colors , createThemedStyles} from '../theme';
 import { AccountRole } from '../types';
+import { useLanguage } from '../context/AppSettingsContext';
 
 export type FamilyTabKey = 'care' | 'messages' | 'account';
 export type CaregiverTabKey = 'notifications' | 'messages' | 'clients' | 'profile';
@@ -18,9 +19,9 @@ const familyTabs: { key: TabKey; label: string; icon: TabIcon }[] = [
 ];
 
 const caregiverTabs: { key: TabKey; label: string; icon: TabIcon }[] = [
-  { key: 'notifications', label: 'Inicio', icon: House },
-  { key: 'clients', label: 'Buscar', icon: Search },
-  { key: 'messages', label: 'Chats', icon: MessageCircle },
+  { key: 'notifications', label: 'Panel', icon: House },
+  { key: 'clients', label: 'Solicitudes', icon: CalendarDays },
+  { key: 'messages', label: 'Mensajes', icon: MessageCircle },
   { key: 'profile', label: 'Perfil', icon: UserRound },
 ];
 
@@ -29,6 +30,9 @@ const activeWidths: Record<string, number> = {
   Buscar: 91,
   Chats: 83,
   Perfil: 83,
+  Panel: 88,
+  Solicitudes: 112,
+  Mensajes: 102,
 };
 
 type Props = {
@@ -69,7 +73,9 @@ type Tab = { key: TabKey; label: string; icon: TabIcon; activeWidth: number; ina
 function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: boolean; tab: Tab }) {
   const [width] = useState(() => new Animated.Value(selected ? tab.activeWidth : tab.inactiveWidth));
   const [labelOpacity] = useState(() => new Animated.Value(selected ? 1 : 0));
+  const { t } = useLanguage();
   const Icon = tab.icon;
+  const translatedLabel = t(tab.label);
 
   useEffect(() => {
     const animation = Animated.parallel([
@@ -93,7 +99,7 @@ function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: 
   return (
     <Animated.View style={[styles.tabShell, { width }, selected && styles.activeTabShell]}>
       <Pressable
-        accessibilityLabel={tab.label}
+        accessibilityLabel={translatedLabel}
         accessibilityRole="button"
         accessibilityState={{ selected }}
         onPress={onPress}
@@ -102,7 +108,7 @@ function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: 
         <Icon color={selected ? colors.white : colors.line} size={21} strokeWidth={2} />
         {selected && tab.activeWidth >= 82 && (
           <Animated.Text numberOfLines={1} style={[styles.label, { opacity: labelOpacity }]}>
-            {tab.label}
+            {translatedLabel}
           </Animated.Text>
         )}
       </Pressable>

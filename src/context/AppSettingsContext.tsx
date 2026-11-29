@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { setThemeMode, type ThemeMode } from '../theme';
+import { translateText } from '../i18n';
 
 export type AppLanguage = 'es' | 'en';
 
@@ -24,6 +25,8 @@ type AppSettingsContextValue = AppSettings & {
   ready: boolean;
   persistenceError: string;
   updateSettings: (patch: AppSettingsPatch) => Promise<void>;
+  setLanguage: (language: AppLanguage) => Promise<void>;
+  t: (value: string) => string;
 };
 
 const STORAGE_KEY = 'cludify-app-settings-v1';
@@ -113,12 +116,19 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setLanguage = useCallback(
+    (language: AppLanguage) => updateSettings({ language }),
+    [updateSettings],
+  );
+
   const value = useMemo(() => ({
     ...settings,
     ready,
     persistenceError,
     updateSettings,
-  }), [settings, ready, persistenceError, updateSettings]);
+    setLanguage,
+    t: (value: string) => translateText(value, settings.language),
+  }), [settings, ready, persistenceError, updateSettings, setLanguage]);
 
   return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
 }
@@ -129,4 +139,9 @@ export function useAppSettings() {
     throw new Error('useAppSettings must be used inside AppSettingsProvider.');
   }
   return value;
+}
+
+export function useLanguage() {
+  const { language, setLanguage, ready, t } = useAppSettings();
+  return { language, setLanguage, ready, t };
 }
