@@ -134,6 +134,7 @@ export type UserAccount = {
   email: string;
   phone: string;
   role: AccountRole;
+  photoUri?: string;
   profilePhotoUri?: string;
   caregiverProfile?: CaregiverRegistration;
   caregiverSetupDraft?: CaregiverSetupDraft;

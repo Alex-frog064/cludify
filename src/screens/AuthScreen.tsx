@@ -11,8 +11,12 @@ type AuthMode = 'login' | 'signup';
 type ValidatedField = 'name' | 'phone' | 'password' | 'identificationNumber' | 'rfc';
 
 const PHONE_MAX_LENGTH = 10;
+const LICENSE_MIN_LENGTH = 7;
 const LICENSE_MAX_LENGTH = 8;
+const RFC_MIN_LENGTH = 12;
 const RFC_MAX_LENGTH = 13;
+const PASSWORD_MAX_LENGTH = 72;
+const EMAIL_MAX_LENGTH = 254;
 const authColors = {
   get primary() { return themeColors.teal; },
   get secondary() { return themeColors.secondary; },
@@ -87,13 +91,16 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
     }
 
     if (field === 'password') {
-      setPassword(value);
+      const trimmed = value.slice(0, PASSWORD_MAX_LENGTH);
+      setPassword(trimmed);
       setPasswordError(
-        value.length === 0
+        trimmed.length === 0
           ? 'La contraseña es obligatoria.'
-          : value.length < 8
+          : trimmed.length < 8
             ? 'La contraseña debe tener al menos 8 caracteres.'
-            : '',
+            : trimmed.length >= PASSWORD_MAX_LENGTH
+              ? `La contraseña no puede exceder ${PASSWORD_MAX_LENGTH} caracteres.`
+              : '',
       );
       return;
     }
@@ -108,7 +115,9 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
             ? `La cédula admite máximo ${LICENSE_MAX_LENGTH} dígitos.`
             : digits.length === 0
               ? 'La cédula profesional es obligatoria.'
-              : '',
+              : digits.length < LICENSE_MIN_LENGTH
+                ? `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`
+                : '',
       );
       return;
     }
@@ -122,19 +131,43 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
           ? `El RFC admite máximo ${RFC_MAX_LENGTH} caracteres.`
           : alphanumeric.length === 0
             ? 'El RFC es obligatorio.'
-            : '',
+            : alphanumeric.length < RFC_MIN_LENGTH
+              ? `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres.`
+              : '',
     );
+  };
+
+  const handlePasswordRecovery = async () => {
+    const correo = email.trim().toLowerCase();
+    if (!correo || !correo.includes('@')) {
+      setError('Escribe tu correo antes de solicitar la recuperación.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await fetch('https://qualify-mo00.onrender.com/api/auth/recuperar-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ correo }),
+      });
+    } catch {
+      // silencioso — no revelar si el correo existe
+    } finally {
+      setLoading(false);
+    }
+    setRecoveryMessage('Si ese correo existe en Qualify, recibirás un enlace para restablecer tu contraseña en breve.');
   };
 
   const submit = async () => {
     const invalidName = isSignup && !name.trim();
     const invalidPhone = isSignup && phone.length !== PHONE_MAX_LENGTH;
-    const invalidEmail = !email.trim() || !email.trim().includes('@');
-    const invalidPassword = password.length < 8;
+    const trimmedEmail = email.trim().toLowerCase();
+    const invalidEmail = !trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.') || trimmedEmail.length > EMAIL_MAX_LENGTH;
+    const invalidPassword = password.length < 8 || password.length > PASSWORD_MAX_LENGTH;
     const missingProfessionalTitle = isCaregiverSignup && !professionalTitle.trim();
     const missingServiceLocation = isCaregiverSignup && !serviceLocation.trim();
-    const missingLicense = isCaregiverSignup && !identificationNumber.trim();
-    const missingRfc = isCaregiverSignup && !rfc.trim();
+    const missingLicense = isCaregiverSignup && identificationNumber.trim().length < LICENSE_MIN_LENGTH;
+    const missingRfc = isCaregiverSignup && rfc.trim().length < RFC_MIN_LENGTH;
 
     setError('');
     if (invalidName) {
@@ -147,14 +180,26 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
       setPasswordError('La contraseña debe tener al menos 8 caracteres.');
     }
     if (missingLicense) {
-      setIdentificationNumberError('La cédula profesional es obligatoria.');
+      setIdentificationNumberError(
+        identificationNumber.trim().length === 0
+          ? 'La cédula profesional es obligatoria.'
+          : `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`
+      );
     }
     if (missingRfc) {
-      setRfcError('El RFC es obligatorio.');
+      setRfcError(
+        rfc.trim().length === 0
+          ? 'El RFC es obligatorio.'
+          : `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres.`
+      );
     }
 
     if (invalidEmail) {
-      setError('Escribe un correo electrónico válido.');
+      setError(
+        !trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')
+          ? 'Escribe un correo electrónico válido.'
+          : `El correo no puede exceder ${EMAIL_MAX_LENGTH} caracteres.`
+      );
     } else if (missingProfessionalTitle) {
       setError('Escribe tu título profesional.');
     } else if (missingServiceLocation) {
@@ -173,7 +218,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
     ) return;
 
     setLoading(true);
-    const correo = email.trim().toLowerCase();
+    const correo = trimmedEmail;
     const payloadBase = {
       correo,
       password: password.trim(),
@@ -474,7 +519,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
               {!isSignup && (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setRecoveryMessage('La recuperación de contraseña aún no está disponible. Contacta al equipo de soporte para recuperar tu acceso.')}
+                  onPress={handlePasswordRecovery}
                   style={styles.recoveryLink}
                 >
                   <Text style={[styles.switchLink, !isSignup && styles.loginText]}>

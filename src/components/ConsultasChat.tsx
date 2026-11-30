@@ -80,6 +80,22 @@ function mergeConsulta(current: ConsultaCuidador[], updated: ConsultaCuidador) {
   return next;
 }
 
+const PALABRAS_PROHIBIDAS = [
+  'puta', 'puto', 'cabron', 'pendejo', 'pendeja', 'chinga', 'chingada',
+  'chingado', 'verga', 'pito', 'culero', 'culera', 'mamada', 'mamadas', 'pinche',
+  'hijo de puta', 'hdp', 'mierda', 'idiota', 'imbecil', 'estupido', 'marica',
+  'maricon', 'perra', 'bastardo', 'cretino', 'asco', 'asqueroso',
+];
+const MSG_MAX_LENGTH = 1000;
+
+function contienePalabraProhibida(texto: string): boolean {
+  const lower = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return PALABRAS_PROHIBIDAS.some((p) => {
+    const normalized = p.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return lower.includes(normalized);
+  });
+}
+
 export function ConsultasChat({
   token,
   currentUserId,
@@ -186,6 +202,14 @@ export function ConsultasChat({
   const send = async () => {
     const contenido = draft.trim();
     if (!contenido || !token || !selectedId) return;
+    if (contenido.length > MSG_MAX_LENGTH) {
+      setError(`El mensaje no puede superar ${MSG_MAX_LENGTH} caracteres.`);
+      return;
+    }
+    if (contienePalabraProhibida(contenido)) {
+      setError('Tu mensaje contiene lenguaje inapropiado. Por favor, modifícalo.');
+      return;
+    }
     setSending(true);
     try {
       const message = await enviarMensajeConsulta(selectedId, contenido, token);
@@ -459,7 +483,7 @@ export function ConsultasChat({
           <View style={styles.composer}>
             <TextInput
               accessibilityLabel="Escribe un mensaje"
-              maxLength={2000}
+              maxLength={MSG_MAX_LENGTH}
               multiline
               onChangeText={setDraft}
               placeholder="Escribe tu mensaje..."

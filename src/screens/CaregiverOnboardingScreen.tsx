@@ -163,6 +163,7 @@ export function CaregiverOnboardingScreen({ account, onCancel, onComplete }: Pro
     try {
       await onComplete({
         ...account,
+        photoUri: photoUri ?? account.photoUri,
         profilePhotoUri: photoUri,
         caregiverSetupDraft: undefined,
         caregiverProfile: {
