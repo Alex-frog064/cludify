@@ -15,7 +15,7 @@ import { CaregiverOnboardingScreen } from './src/screens/CaregiverOnboardingScre
 import { ServiceRequestScreen } from './src/screens/ServiceRequestScreen';
 import { CaregiverWorkspaceScreen } from './src/screens/CaregiverWorkspaceScreen';
 import { BottomTabBar, CaregiverTabKey, FamilyTabKey, TabKey } from './src/components/BottomTabBar';
-import { createCuidador, createUbicacionTiempoReal, getAbuelos, getCuidadores, getServicios, iniciarConsulta, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario } from './src/api/auth';
+import { createCuidador, createUbicacionTiempoReal, getAbuelos, getCuidadores, getServicios, iniciarConsulta, subirFotoCuidador, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario } from './src/api/auth';
 import { Caregiver, Servicio, UserAccount } from './src/types';
 import { colors } from './src/theme';
 
@@ -325,7 +325,26 @@ function AppContent() {
             );
           } catch {}
         }
-        user = { ...user, role: 'caregiver', caregiverProfile: { ...existing, apiId, disponible: disponibleActivo, verificado } };
+        let uploadedPhotoUrl = user.profilePhotoUri ?? user.photoUri;
+        if (apiId && uploadedPhotoUrl && !/^https?:\/\//i.test(uploadedPhotoUrl)) {
+          try {
+            const fotoRes = await subirFotoCuidador(
+              apiId,
+              { uri: uploadedPhotoUrl, name: 'perfil.jpg', type: 'image/jpeg' },
+              user.token,
+            );
+            if (fotoRes?.foto_url) uploadedPhotoUrl = fotoRes.foto_url;
+          } catch {
+            // conservar URI local si falla la subida inicial
+          }
+        }
+        user = {
+          ...user,
+          role: 'caregiver',
+          photoUri: uploadedPhotoUrl,
+          profilePhotoUri: uploadedPhotoUrl,
+          caregiverProfile: { ...existing, apiId, disponible: disponibleActivo, verificado },
+        };
       }
       setSignedInUser(user);
       setAvailabilityActivatedAt(user.caregiverProfile?.disponible ? Date.now() : null);

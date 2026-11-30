@@ -11,7 +11,7 @@ import { OpenStreetMapView } from '../components/OpenStreetMapView';
 import { ProfileScreen } from './ProfileScreen';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { showLocalizedAlert } from '../utils/localizedAlert';
-import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, subirDocumentosVerificacion, updateCuidador, updateCuidadorDisponible, updateServicio, updateUsuario } from '../api/auth';
+import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateServicio, updateUsuario } from '../api/auth';
 import { profilePalette, secondaryColors as colors , createThemedStyles} from '../theme';
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { mapServicio, matchesServicioFilter, matchesServicioSearch, servicioFilters, ServicioFilter } from '../utils/servicio';
@@ -736,8 +736,32 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                 uri={user.profilePhotoUri}
                 name={user.name}
                 size={72}
-                onChange={(uri) => onUpdateUser((current) =>
-                  current && current.email === user.email ? { ...current, profilePhotoUri: uri } : current)}
+                onChange={async (uri) => {
+                  onUpdateUser((current) =>
+                    current && current.email === user.email ? { ...current, profilePhotoUri: uri, photoUri: uri } : current);
+                  const apiId = user.caregiverProfile?.apiId;
+                  if (apiId && user.token && !/^https?:\/\//i.test(uri)) {
+                    try {
+                      const res = await subirFotoCuidador(
+                        apiId,
+                        { uri, name: 'perfil.jpg', type: 'image/jpeg' },
+                        user.token,
+                      );
+                      if (res?.foto_url) {
+                        onUpdateUser((current) =>
+                          current && current.email === user.email
+                            ? { ...current, profilePhotoUri: res.foto_url, photoUri: res.foto_url }
+                            : current);
+                      }
+                    } catch (e) {
+                      showLocalizedAlert(
+                        language,
+                        'No se pudo guardar la foto en el servidor',
+                        e instanceof Error ? e.message : 'Intenta de nuevo.',
+                      );
+                    }
+                  }
+                }}
               />
               <View style={styles.profileIdentityCopy}>
                 <Text style={styles.profileDisplayName}>{user.name}</Text>

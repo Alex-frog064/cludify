@@ -139,6 +139,45 @@ export function loginUser(payload: LoginPayload) {
   return request<unknown>('/auth/login', payload);
 }
 
+export function recuperarPassword(correo: string) {
+  return request<{ mensaje: string; enviado_por_correo?: boolean; token_demo?: string }>(
+    '/auth/recuperar-password',
+    { correo },
+  );
+}
+
+export function restablecerPassword(token: string, nueva_password: string) {
+  return request<{ mensaje: string }>('/auth/restablecer-password', { token, nueva_password });
+}
+
+export async function subirFotoCuidador(
+  cuidadorId: number,
+  foto: { uri: string; name: string; type: string },
+  token?: string,
+) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  const form = new FormData();
+  form.append('foto', foto as unknown as Blob);
+  try {
+    const response = await fetch(`${API_BASE}/cuidadores/${cuidadorId}/foto`, {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: form,
+      signal: controller.signal,
+    });
+    const data = await parseResponse(response);
+    if (!response.ok) throw new Error(getErrorMessage(data));
+    return data as { mensaje: string; cuidador_id: number; foto_url: string };
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') throw new Error('La solicitud tardó demasiado. Intenta de nuevo.');
+    if (e instanceof TypeError) throw new Error('No se pudo conectar con el servidor. Verifica tu conexión.');
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function updateUsuario(id: number, payload: UpdateUsuarioPayload, token?: string) {
   return request<Record<string, unknown>>(`/usuarios/${id}`, payload, token, 'PUT');
 }

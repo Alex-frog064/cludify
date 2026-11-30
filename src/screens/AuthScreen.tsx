@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { colors as themeColors, createThemedStyles } from '../theme';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
 import { ScreenTransition } from '../components/ScreenTransition';
-import { getCuidadores, loginUser, registerUser } from '../api/auth';
+import { getCuidadores, loginUser, recuperarPassword, registerUser, restablecerPassword } from '../api/auth';
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { AccountRole, Coordinates, UserAccount } from '../types';
 
@@ -53,6 +53,12 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   const [role, setRole] = useState<AccountRole>('family');
   const [error, setError] = useState('');
   const [recoveryMessage, setRecoveryMessage] = useState('');
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const isSignup = mode === 'signup';
@@ -139,23 +145,54 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
 
   const handlePasswordRecovery = async () => {
     const correo = email.trim().toLowerCase();
-    if (!correo || !correo.includes('@')) {
+    if (!correo || !correo.includes('@') || !correo.includes('.')) {
       setError('Escribe tu correo antes de solicitar la recuperación.');
       return;
     }
+    setError('');
+    setRecoveryError('');
     setLoading(true);
     try {
-      await fetch('https://qualify-mo00.onrender.com/api/auth/recuperar-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ correo }),
-      });
-    } catch {
-      // silencioso — no revelar si el correo existe
+      const res = await recuperarPassword(correo);
+      setResetToken(res.token_demo ?? '');
+      setNewPassword('');
+      setConfirmPassword('');
+      setRecoveryMessage(res.mensaje);
+      setShowRecoveryModal(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo iniciar la recuperación.');
     } finally {
       setLoading(false);
     }
-    setRecoveryMessage('Si ese correo existe en Qualify, recibirás un enlace para restablecer tu contraseña en breve.');
+  };
+
+  const handleResetPassword = async () => {
+    setRecoveryError('');
+    const tokenTrim = resetToken.trim();
+    if (!tokenTrim) {
+      setRecoveryError('Ingresa el código de recuperación.');
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > PASSWORD_MAX_LENGTH) {
+      setRecoveryError(`La nueva contraseña debe tener entre 8 y ${PASSWORD_MAX_LENGTH} caracteres.`);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setRecoveryError('Las contraseñas no coinciden.');
+      return;
+    }
+    setResetLoading(true);
+    try {
+      const res = await restablecerPassword(tokenTrim, newPassword);
+      setShowRecoveryModal(false);
+      setPassword('');
+      setPasswordError('');
+      setRecoveryMessage(res.mensaje || 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.');
+    } catch (e) {
+      setRecoveryError(e instanceof Error ? e.message : 'No se pudo restablecer la contraseña.');
+    } finally {
+      setResetLoading(false);
+    }
   };
 
   const submit = async () => {
@@ -248,12 +285,16 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
           : 'family';
 
       let caregiverProfile: UserAccount['caregiverProfile'] | undefined;
+      let caregiverPhotoUrl: string | undefined;
       if (userId) {
         try {
           const cuidadores = await getCuidadores(token);
           const found = cuidadores.find((c) => Number(c.usuario_id) === userId);
           if (found) {
             resolvedRole = 'caregiver';
+            if (typeof found.foto_url === 'string' && found.foto_url.length > 0) {
+              caregiverPhotoUrl = found.foto_url;
+            }
             caregiverProfile = {
               apiId: Number(found.id),
               identificationNumber: String(found.cedula ?? ''),
@@ -281,6 +322,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
         email: String(user.correo ?? user.email ?? correo),
         phone: String(user.telefono ?? user.phone ?? phone.trim()),
         role: resolvedRole,
+        ...(caregiverPhotoUrl ? { photoUri: caregiverPhotoUrl, profilePhotoUri: caregiverPhotoUrl } : {}),
         caregiverProfile,
         ...(isCaregiverSignup
           ? {
@@ -563,6 +605,76 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
+
+      <Modal animationType="fade" transparent visible={showRecoveryModal} onRequestClose={() => setShowRecoveryModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Restablecer contraseña</Text>
+            <Text style={styles.modalSubtitle}>
+              {resetToken
+                ? 'Código generado para tu cuenta. Escribe tu nueva contraseña.'
+                : 'Revisa tu correo, pega el código de recuperación y escribe tu nueva contraseña.'}
+            </Text>
+
+            <Text style={styles.label}>Código de recuperación</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={setResetToken}
+              placeholder="Pega tu código aquí"
+              placeholderTextColor={authColors.secondary}
+              style={styles.input}
+              value={resetToken}
+            />
+
+            <Text style={[styles.label, { marginTop: 12 }]}>Nueva contraseña</Text>
+            <TextInput
+              maxLength={PASSWORD_MAX_LENGTH}
+              onChangeText={setNewPassword}
+              placeholder="Mínimo 8 caracteres"
+              placeholderTextColor={authColors.secondary}
+              secureTextEntry
+              style={styles.input}
+              value={newPassword}
+            />
+
+            <Text style={[styles.label, { marginTop: 12 }]}>Confirmar contraseña</Text>
+            <TextInput
+              maxLength={PASSWORD_MAX_LENGTH}
+              onChangeText={setConfirmPassword}
+              placeholder="Repite la nueva contraseña"
+              placeholderTextColor={authColors.secondary}
+              secureTextEntry
+              style={styles.input}
+              value={confirmPassword}
+            />
+
+            {!!recoveryError && <Text style={styles.modalError}>{recoveryError}</Text>}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={resetLoading}
+                onPress={() => setShowRecoveryModal(false)}
+                style={styles.modalCancelButton}
+              >
+                <Text style={styles.modalCancelText}>Cancelar</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={resetLoading}
+                onPress={handleResetPassword}
+                style={[styles.modalConfirmButton, resetLoading && styles.primaryButtonDisabled]}
+              >
+                {resetLoading ? (
+                  <ActivityIndicator color={authColors.white} />
+                ) : (
+                  <Text style={styles.primaryText}>Guardar</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenTransition>
   );
 }
@@ -700,4 +812,40 @@ const styles = createThemedStyles(() => StyleSheet.create({
   switchLine: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 23 },
   switchText: { color: authColors.secondary, fontSize: 12 },
   switchLink: { color: authColors.secondary, fontSize: 12, fontWeight: '800' },
+  modalBackdrop: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    flex: 1,
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: authColors.surface,
+    borderRadius: 22,
+    maxWidth: 420,
+    padding: 22,
+    width: '100%',
+  },
+  modalTitle: { color: authColors.ink, fontSize: 19, fontWeight: '800' },
+  modalSubtitle: { color: authColors.secondary, fontSize: 12, lineHeight: 18, marginBottom: 14, marginTop: 6 },
+  modalError: { color: '#b91c1c', fontSize: 12, marginTop: 10 },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  modalCancelButton: {
+    alignItems: 'center',
+    borderColor: authColors.neutral,
+    borderRadius: 12,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: 'center',
+    minHeight: 46,
+  },
+  modalCancelText: { color: authColors.ink, fontSize: 13, fontWeight: '700' },
+  modalConfirmButton: {
+    alignItems: 'center',
+    backgroundColor: authColors.primary,
+    borderRadius: 12,
+    flex: 1,
+    justifyContent: 'center',
+    minHeight: 46,
+  },
 }));
