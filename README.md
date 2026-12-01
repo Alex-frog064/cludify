@@ -6,6 +6,34 @@ Aplicación móvil multiplataforma desarrollada con Expo, React Native y TypeScr
 
 Qualify ofrece una experiencia de demostración y desarrollo centrada en la atención, la ubicación y la coordinación de servicios de cuidado. La interfaz está diseñada para Android, iOS y web mediante una única base de código.
 
+## Repositorios del proyecto
+
+| Componente | Repositorio | Responsabilidad |
+| --- | --- | --- |
+| Aplicación móvil | [Alex-frog064/cludify](https://github.com/Alex-frog064/cludify.git) | Cliente Expo/React Native con interfaces para familiares y cuidadores, navegación, mapas, ubicación, perfiles y consumo de la API. |
+| Backend/API | [AdrianXD20/qualify](https://github.com/AdrianXD20/qualify.git) | API REST de Qualify, usuarios, autenticación, datos de cuidadores y familiares, servicios, ubicación en tiempo real y geocercas. |
+
+### Aplicación móvil
+
+El repositorio [Alex-frog064/cludify](https://github.com/Alex-frog064/cludify.git) contiene la interfaz desarrollada con **Expo, React Native y TypeScript**. Implementa pantallas para registro e inicio de sesión, exploración de cuidadores, perfiles, solicitudes, consultas y espacios de trabajo.
+
+La aplicación consume el backend mediante HTTP/HTTPS con JSON y Bearer Tokens. También integra ubicación del dispositivo, OpenStreetMap/Leaflet y plugins nativos de Expo para cámara y galería.
+
+### Backend
+
+El repositorio [AdrianXD20/qualify](https://github.com/AdrianXD20/qualify.git) contiene la API REST desarrollada con **Node.js, Express, Supabase (PostgreSQL) y Socket.IO**. Se organiza bajo una arquitectura **MVC** y proporciona servicios para:
+
+- Usuarios con roles de familiar y cuidador.
+- Autenticación mediante JWT y contraseñas protegidas con bcrypt.
+- Registro de abuelos y medicamentos.
+- Servicios de cuidado, pagos y comisiones.
+- Disponibilidad de cuidadores.
+- Ubicación en tiempo real y geocercas.
+- Verificación manual de identidad mediante INE y selfie.
+- Gestión de registros en PostgreSQL a través de Supabase.
+
+El backend se comunica con la aplicación mediante endpoints REST y puede enviar eventos en tiempo real a través de WebSockets con Socket.IO. Su despliegue actual se encuentra disponible en Render.
+
 El proyecto utiliza:
 
 - **Arquitectura:** MVC (Model-View-Controller)
