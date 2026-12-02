@@ -1,13 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { LocalizedText as Text } from '../components/LocalizedText';
 import { ScreenTransition } from '../components/ScreenTransition';
+import { AppScreen } from '../components/AppScreen';
 import { colors , createThemedStyles} from '../theme';
 
 type Props = { onBegin: () => void };
 
 export function WelcomeScreen({ onBegin }: Props) {
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const titleFontSize = Math.min(36, Math.max(30, windowWidth * 0.095));
   const [exitOpacity] = useState(() => new Animated.Value(1));
   const [exitOffset] = useState(() => new Animated.Value(0));
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -35,54 +38,58 @@ export function WelcomeScreen({ onBegin }: Props) {
 
   return (
     <ScreenTransition style={styles.screen}>
-      <Animated.View
-        style={[
-          styles.screen,
-          { opacity: exitOpacity, transform: [{ translateY: exitOffset }] },
-        ]}
+      <AppScreen
+        background={(
+          <Image
+            accessible={false}
+            resizeMode="cover"
+            source={require('../IMG/image.png')}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        backgroundColor={colors.surface}
+        navigationBarStyle="dark"
+        statusBarStyle="dark"
       >
-        <Image
-          accessible={false}
-          resizeMode="cover"
-          source={require('../IMG/image.png')}
-          style={styles.backgroundImage}
-        />
-        <ScrollView
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
+        <Animated.View
+          style={[
+            styles.screen,
+            { opacity: exitOpacity, transform: [{ translateY: exitOffset }] },
+          ]}
         >
-          <Text style={styles.eyebrow}>CUIDADO QUE CONECTA</Text>
-          <Text style={styles.title}>Cuidar mejor,{'\n'}empieza aquí.</Text>
-          <Text style={styles.description}>
-            Encuentra el apoyo que tu familia necesita, con tranquilidad y confianza.
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            disabled={isTransitioning}
-            onPress={beginLogin}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
+          <ScrollView
+            contentContainerStyle={[
+              styles.content,
+              { paddingVertical: windowHeight < 700 ? 14 : 20 },
+            ]}
+            showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.primaryButtonText}>Comenzar</Text>
-            <Ionicons color={colors.white} name="arrow-forward" size={19} />
-          </Pressable>
-        </ScrollView>
-      </Animated.View>
+            <Text style={styles.eyebrow}>CUIDADO QUE CONECTA</Text>
+            <Text style={[styles.title, { fontSize: titleFontSize, lineHeight: titleFontSize * 1.16 }]}>
+              Cuidar mejor,{'\n'}empieza aquí.
+            </Text>
+            <Text style={styles.description}>
+              Encuentra el apoyo que tu familia necesita, con tranquilidad y confianza.
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={isTransitioning}
+              onPress={beginLogin}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.primaryButtonText}>Comenzar</Text>
+              <Ionicons color={colors.white} name="arrow-forward" size={19} />
+            </Pressable>
+          </ScrollView>
+        </Animated.View>
+      </AppScreen>
     </ScreenTransition>
   );
 }
 
 const styles = createThemedStyles(() => StyleSheet.create({
-  screen: { backgroundColor: colors.surface, flex: 1 },
-  backgroundImage: {
-    bottom: 0,
-    height: '100%',
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    width: '100%',
-  },
+  screen: { backgroundColor: 'transparent', flex: 1 },
   content: {
     alignSelf: 'center',
     flexGrow: 1,

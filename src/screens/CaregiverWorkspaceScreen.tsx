@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { Bell, CalendarDays, ChevronRight, Clock3, LogOut, MapPin, Settings2, ShieldCheck, Trash2, UserRound } from 'lucide-react-native';
+import { Bell, CalendarDays, ChevronRight, Clock3, LogOut, MapPin, ShieldCheck, Trash2, UserRound } from 'lucide-react-native';
 import { ActivityIndicator,  Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, type ScrollViewInstance, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
 import { CaregiverTabKey, TabKey } from '../components/BottomTabBar';
@@ -8,7 +8,6 @@ import { ConfirmationModal } from '../components/ConfirmationModal';
 import { ConsultasChat } from '../components/ConsultasChat';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
-import { ProfileScreen } from './ProfileScreen';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { showLocalizedAlert } from '../utils/localizedAlert';
 import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateServicio, updateUsuario } from '../api/auth';
@@ -23,7 +22,7 @@ type Props = {
   onSelectTab: (tab: TabKey) => void;
   onSaveLocation: (location: string, coordinates?: Coordinates) => Promise<void> | void;
   onUpdateUser: Dispatch<SetStateAction<UserAccount | null>>;
-  onSignOut: () => void;
+  onSignOut: (options?: { deactivateAvailability?: boolean }) => void | Promise<void>;
   onOpenConsulta: (consultaId: number) => void;
   onOpenPaciente: (abueloId: number, familiarNombre?: string, consultaId?: number) => void;
   onOpenClient: (familiarId: number, familiarNombre: string, consultaId: number) => void;
@@ -46,6 +45,7 @@ type NotificationItem = {
   familiarNombre?: string;
 };
 type ProfileConfirmation = 'discardProfile' | 'removeProfile' | 'deleteAccount';
+type ServiceActionKind = 'accept' | 'reject' | 'delete';
 
 const categories: NotificationCategory[] = ['Todas', 'Cuenta', 'Mensajes', 'Servicios'];
 
@@ -95,16 +95,28 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
   const [servicioError, setServicioError] = useState('');
   const [servicioFilter, setServicioFilter] = useState<ServicioFilter>('todos');
   const [servicioSearch, setServicioSearch] = useState('');
+  const [serviceActionInProgress, setServiceActionInProgress] = useState<{ id: number; kind: ServiceActionKind } | null>(null);
+  const serviceActionInProgressRef = useRef<{ id: number; kind: ServiceActionKind } | null>(null);
   const [profileEditing, setProfileEditing] = useState(false);
-  const [profileSettingsVisible, setProfileSettingsVisible] = useState(false);
   const [profileConfirmation, setProfileConfirmation] = useState<ProfileConfirmation | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
+  const profileSavingInProgress = useRef(false);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const availabilityUpdateInProgress = useRef(false);
+  const [profilePhotoSaving, setProfilePhotoSaving] = useState(false);
+  const [locationActionBusy, setLocationActionBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutInProgress = useRef(false);
+  const screenMounted = useRef(true);
   const [profileError, setProfileError] = useState('');
   const profileScrollRef = useRef<ScrollViewInstance | null>(null);
   const locationSectionOffset = useRef(0);
   const [ineUri, setIneUri] = useState<string | null>(null);
   const [selfieUri, setSelfieUri] = useState<string | null>(null);
+  const [verificationImagePicking, setVerificationImagePicking] = useState<'ine' | 'selfie' | null>(null);
+  const verificationImagePickingInProgress = useRef(false);
   const [verificationSaving, setVerificationSaving] = useState(false);
+  const verificationSavingInProgress = useRef(false);
   const [verificationError, setVerificationError] = useState('');
   const [verificationSent, setVerificationSent] = useState(false);
   const [profileDraft, setProfileDraft] = useState({
@@ -117,27 +129,107 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
     yearsExperience: String(user.caregiverProfile?.yearsExperience ?? ''),
     hourlyRate: String(user.caregiverProfile?.hourlyRate ?? ''),
     specialties: (user.caregiverProfile?.specialties ?? []).join(', '),
-    disponible: !!user.caregiverProfile?.disponible,
   });
+  const caregiverAvailable = !!user.caregiverProfile?.disponible;
+  const hasPendingCaregiverAction = signingOut
+    || profileSaving
+    || verificationSaving
+    || verificationImagePicking !== null
+    || availabilitySaving
+    || profilePhotoSaving
+    || locationActionBusy
+    || serviceActionInProgress !== null;
+
+  useEffect(() => {
+    screenMounted.current = true;
+    return () => { screenMounted.current = false; };
+  }, []);
 
   const openLocationSettings = () => {
     profileScrollRef.current?.scrollTo({ y: locationSectionOffset.current, animated: true });
   };
 
+  const performSignOut = async () => {
+    if (signOutInProgress.current) return;
+    signOutInProgress.current = true;
+    setSigningOut(true);
+    try {
+      await onSignOut();
+    } catch (error) {
+      if (screenMounted.current) {
+        showLocalizedAlert(
+          language,
+          'No se pudo cerrar sesión',
+          error instanceof Error ? error.message : 'Intenta de nuevo.',
+        );
+      }
+    } finally {
+      signOutInProgress.current = false;
+      if (screenMounted.current) setSigningOut(false);
+    }
+  };
+
   const confirmSignOut = () => {
+    if (signOutInProgress.current) return;
     showLocalizedAlert(language, 'Cerrar sesión', '¿Quieres cerrar tu sesión?', [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Cerrar sesión', style: 'destructive', onPress: onSignOut },
+      { text: 'Cerrar sesión', style: 'destructive', onPress: () => { void performSignOut(); } },
     ]);
   };
 
+  const toggleAvailability = async () => {
+    if (availabilityUpdateInProgress.current || signingOut) return;
+    const caregiver = user.caregiverProfile;
+    if (!caregiver?.verificado) {
+      if (tab !== 'profile') onSelectTab('profile');
+      showLocalizedAlert(language, 'Verificación requerida', 'Completa tu verificación desde tu Perfil.');
+      return;
+    }
+    if (!caregiver.apiId) {
+      const message = 'No se encontró tu perfil de cuidador en el servidor.';
+      setProfileError(message);
+      showLocalizedAlert(language, 'No se pudo actualizar disponibilidad', message);
+      return;
+    }
+
+    const previous = caregiverAvailable;
+    const next = !previous;
+    availabilityUpdateInProgress.current = true;
+    setAvailabilitySaving(true);
+    setProfileError('');
+    onUpdateUser((current) => current?.email === user.email && current.token === user.token && current.caregiverProfile
+      ? { ...current, caregiverProfile: { ...current.caregiverProfile, disponible: next } }
+      : current);
+
+    try {
+      await updateCuidadorDisponible(caregiver.apiId, next, user.token);
+      if (screenMounted.current) onAvailabilityChange?.(next);
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : 'No se pudo actualizar disponibilidad. Intenta de nuevo.';
+      if (screenMounted.current) {
+        setProfileError(message);
+        showLocalizedAlert(language, 'No se pudo actualizar disponibilidad', message);
+        onUpdateUser((current) => current?.email === user.email && current.token === user.token && current.caregiverProfile
+          ? { ...current, caregiverProfile: { ...current.caregiverProfile, disponible: previous } }
+          : current);
+      }
+    } finally {
+      availabilityUpdateInProgress.current = false;
+      if (screenMounted.current) setAvailabilitySaving(false);
+    }
+  };
 
   const pickVerificationImage = async (kind: 'ine' | 'selfie', source: 'camera' | 'library') => {
+    if (verificationImagePickingInProgress.current) return;
+    verificationImagePickingInProgress.current = true;
+    setVerificationImagePicking(kind);
     try {
       if (source === 'camera') {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          setVerificationError('Necesitas permiso de cámara para tomar la foto.');
+          if (screenMounted.current) setVerificationError('Necesitas permiso de cámara para tomar la foto.');
           return;
         }
       }
@@ -145,11 +237,17 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
         ? await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [4, 3], quality: 0.8 })
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.8 });
       if (result.canceled || !result.assets?.[0]) return;
+      if (!screenMounted.current) return;
       if (kind === 'ine') setIneUri(result.assets[0].uri);
       else setSelfieUri(result.assets[0].uri);
       setVerificationError('');
     } catch (e) {
-      setVerificationError(e instanceof Error ? e.message : 'No se pudo seleccionar la imagen.');
+      if (screenMounted.current) {
+        setVerificationError(e instanceof Error ? e.message : 'No se pudo seleccionar la imagen.');
+      }
+    } finally {
+      verificationImagePickingInProgress.current = false;
+      if (screenMounted.current) setVerificationImagePicking(null);
     }
   };
 
@@ -167,6 +265,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
   };
 
   const submitVerification = async () => {
+    if (verificationSavingInProgress.current) return;
     const cuidadorId = user.caregiverProfile?.apiId;
     if (!cuidadorId) {
       setVerificationError('No se encontró tu perfil de cuidador en el servidor.');
@@ -176,6 +275,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       setVerificationError('Selecciona la foto de tu INE y tu selfie.');
       return;
     }
+    verificationSavingInProgress.current = true;
     setVerificationSaving(true);
     setVerificationError('');
     try {
@@ -185,26 +285,33 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
         { uri: selfieUri, name: 'selfie.jpg', type: 'image/jpeg' },
         user.token,
       );
+      if (!screenMounted.current) return;
       setVerificationSent(true);
       showLocalizedAlert(language, 'Documentos enviados', 'Tu verificación quedó en revisión. No podrás activarte hasta que sea aprobada.');
     } catch (e) {
-      setVerificationError(e instanceof Error ? e.message : 'No se pudieron subir los documentos.');
+      if (screenMounted.current) {
+        setVerificationError(e instanceof Error ? e.message : 'No se pudieron subir los documentos.');
+      }
     } finally {
-      setVerificationSaving(false);
+      verificationSavingInProgress.current = false;
+      if (screenMounted.current) setVerificationSaving(false);
     }
   };
 
   const saveCaregiverProfile = async () => {
+    if (profileSavingInProgress.current) return;
     if (!user.id) {
       setProfileError('No se encontró el ID de tu cuenta. Vuelve a iniciar sesión e intenta de nuevo.');
       return;
     }
     if (!user.caregiverProfile) return;
+    profileSavingInProgress.current = true;
     setProfileSaving(true); setProfileError('');
     try {
       let caregiverId = user.caregiverProfile.apiId;
       if (!caregiverId) {
         const caregivers = await getCuidadores(user.token);
+        if (!screenMounted.current) return;
         const found = caregivers.find((item) => Number(item.usuario_id) === user.id);
         const foundId = Number(found?.id);
         if (Number.isFinite(foundId) && foundId > 0) caregiverId = foundId;
@@ -224,59 +331,79 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
         verificado: user.caregiverProfile.verificado === true,
       };
       await updateCuidador(caregiverId, payload, user.token);
+      if (!screenMounted.current) return;
 
       const name = profileDraft.name.trim();
       const phone = profileDraft.phone.trim();
       if (name !== user.name || phone !== user.phone) {
         await updateUsuario(user.id, { nombre: name, telefono: phone }, user.token);
+        if (!screenMounted.current) return;
       }
 
-      onUpdateUser({
-        ...user,
-        name,
-        phone,
-        caregiverProfile: {
-          ...user.caregiverProfile,
-          apiId: caregiverId,
-          identificationNumber: payload.cedula,
-          professionalTitle: payload.titulo,
-          rfc: payload.rfc,
-          description: payload.descripcion,
-          yearsExperience: payload.anios_experiencia,
-          hourlyRate: payload.tarifa_hora,
-          specialties: payload.especialidades ? payload.especialidades.split(',').map((s) => s.trim()) : [],
-          disponible: profileDraft.disponible,
-        },
-      });
-      if (profileDraft.disponible !== user.caregiverProfile.disponible) {
-        onAvailabilityChange?.(profileDraft.disponible);
-      }
+      onUpdateUser((current) => current?.email === user.email && current.caregiverProfile
+        ? {
+          ...current,
+          name,
+          phone,
+          caregiverProfile: {
+            ...current.caregiverProfile,
+            apiId: caregiverId,
+            identificationNumber: payload.cedula,
+            professionalTitle: payload.titulo,
+            rfc: payload.rfc,
+            description: payload.descripcion,
+            yearsExperience: payload.anios_experiencia,
+            hourlyRate: payload.tarifa_hora,
+            specialties: payload.especialidades ? payload.especialidades.split(',').map((s) => s.trim()) : [],
+            disponible: caregiverAvailable,
+          },
+        }
+        : current);
       setProfileEditing(false);
-    } catch (e) { setProfileError(e instanceof Error ? e.message : 'No se pudo actualizar.'); }
-    finally { setProfileSaving(false); }
+    } catch (e) {
+      if (screenMounted.current) setProfileError(e instanceof Error ? e.message : 'No se pudo actualizar.');
+    } finally {
+      profileSavingInProgress.current = false;
+      if (screenMounted.current) setProfileSaving(false);
+    }
   };
 
   const removeCaregiverProfile = async () => {
+    if (profileSavingInProgress.current) return;
     if (!user.caregiverProfile?.apiId) { setProfileError('No se encontró el cuidador en API.'); return; }
+    profileSavingInProgress.current = true;
     setProfileSaving(true); setProfileError('');
     try {
       await deleteCuidador(user.caregiverProfile.apiId, user.token);
-      onSignOut();
-    } catch (e) { setProfileError(e instanceof Error ? e.message : 'No se pudo eliminar.'); }
-    finally { setProfileSaving(false); }
+      if (!screenMounted.current) return;
+      onSignOut({ deactivateAvailability: false });
+    } catch (e) {
+      if (screenMounted.current) setProfileError(e instanceof Error ? e.message : 'No se pudo eliminar.');
+    } finally {
+      profileSavingInProgress.current = false;
+      if (screenMounted.current) setProfileSaving(false);
+    }
   };
 
   const deleteAccount = async () => {
+    if (profileSavingInProgress.current) return;
     if (!user.id) { setProfileError('No se encontró la cuenta.'); return; }
+    profileSavingInProgress.current = true;
     setProfileSaving(true); setProfileError('');
     try {
       if (user.caregiverProfile?.apiId) {
         try { await deleteCuidador(user.caregiverProfile.apiId, user.token); } catch { /* continuar con cuenta */ }
       }
+      if (!screenMounted.current) return;
       await deleteUsuario(user.id, user.token);
-      onSignOut();
-    } catch (e) { setProfileError(e instanceof Error ? e.message : 'No se pudo eliminar la cuenta.'); }
-    finally { setProfileSaving(false); }
+      if (!screenMounted.current) return;
+      onSignOut({ deactivateAvailability: false });
+    } catch (e) {
+      if (screenMounted.current) setProfileError(e instanceof Error ? e.message : 'No se pudo eliminar la cuenta.');
+    } finally {
+      profileSavingInProgress.current = false;
+      if (screenMounted.current) setProfileSaving(false);
+    }
   };
 
   const startEditingProfile = () => {
@@ -290,7 +417,6 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       yearsExperience: String(user.caregiverProfile?.yearsExperience ?? ''),
       hourlyRate: String(user.caregiverProfile?.hourlyRate ?? ''),
       specialties: (user.caregiverProfile?.specialties ?? []).join(', '),
-      disponible: !!user.caregiverProfile?.disponible,
     });
     setProfileError('');
     setProfileEditing(true);
@@ -305,24 +431,27 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
     } else if (profileConfirmation === 'deleteAccount') {
       await deleteAccount();
     }
-    setProfileConfirmation(null);
+    if (screenMounted.current) setProfileConfirmation(null);
   };
 
-  const loadServicios = async () => {
+  const loadServicios = useCallback(async () => {
     if (!user.id) return;
     setServiciosLoading(true);
     setServicioError('');
     try {
       const cuidadorId = user.caregiverProfile?.apiId;
       if (!cuidadorId) {
-        setServicios([]);
-        setServicioError('No se encontró tu perfil de cuidador en el servidor.');
+        if (screenMounted.current) {
+          setServicios([]);
+          setServicioError('No se encontró tu perfil de cuidador en el servidor.');
+        }
         return;
       }
       const [data, abuelos] = await Promise.all([
         getServicios(user.token),
         getAbuelos(user.token).catch(() => [] as Record<string, unknown>[]),
       ]);
+      if (!screenMounted.current) return;
       const patientNames = new Map<number, string>();
       abuelos.forEach((item) => {
         const id = Number(item.id);
@@ -334,17 +463,19 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
         .map((r) => ({ ...r, abuelo_nombre: patientNames.get(r.abuelo_id) ?? r.abuelo_nombre }));
       setServicios(mine);
     } catch (e) {
-      setServicioError(e instanceof Error ? e.message : 'No se pudieron cargar servicios.');
+      if (screenMounted.current) {
+        setServicioError(e instanceof Error ? e.message : 'No se pudieron cargar servicios.');
+      }
     } finally {
-      setServiciosLoading(false);
+      if (screenMounted.current) setServiciosLoading(false);
     }
-  };
+  }, [user.caregiverProfile, user.id, user.token]);
 
   useEffect(() => {
     if (tab !== 'clients' && tab !== 'notifications') return;
     const timeout = setTimeout(() => { void loadServicios(); }, 0);
     return () => clearTimeout(timeout);
-  }, [tab, user.id, user.token]);
+  }, [tab, loadServicios]);
 
   useEffect(() => {
     if ((tab !== 'notifications' && tab !== 'messages') || !user.token) return;
@@ -453,40 +584,62 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       clearInterval(interval);
     };
   }, [tab, user.token, user.id, user.caregiverProfile?.verificado, user.caregiverProfile?.apiId, notificationsRefreshKey]);
-  const acceptServicioRequest = async (id: number) => {
+  const runServiceAction = async (
+    id: number,
+    kind: ServiceActionKind,
+    action: () => Promise<void>,
+  ) => {
+    if (serviceActionInProgressRef.current) return;
+    serviceActionInProgressRef.current = { id, kind };
+    setServiceActionInProgress({ id, kind });
+    try {
+      await action();
+    } finally {
+      serviceActionInProgressRef.current = null;
+      if (screenMounted.current) setServiceActionInProgress(null);
+    }
+  };
+
+  const acceptServicioRequest = (id: number) => runServiceAction(id, 'accept', async () => {
     setServicioError('');
     try {
       await aceptarServicio(id, user.token);
+      if (!screenMounted.current) return;
       await loadServicios();
+      if (!screenMounted.current) return;
       setNotificationsRefreshKey((key) => key + 1);
       showLocalizedAlert(language, 'Servicio aceptado', 'El chat de la cita ya está disponible para ambas partes.');
     } catch (e) {
-      setServicioError(e instanceof Error ? e.message : 'No se pudo aceptar el servicio.');
+      if (screenMounted.current) setServicioError(e instanceof Error ? e.message : 'No se pudo aceptar el servicio.');
     }
-  };
+  });
 
-  const rejectServicioRequest = async (id: number) => {
+  const rejectServicioRequest = (id: number) => runServiceAction(id, 'reject', async () => {
     setServicioError('');
     try {
       await updateServicio(id, { estado: 'cancelado' }, user.token);
+      if (!screenMounted.current) return;
       await loadServicios();
+      if (!screenMounted.current) return;
       setNotificationsRefreshKey((key) => key + 1);
       showLocalizedAlert(language, 'Servicio rechazado', 'La solicitud quedó cancelada.');
     } catch (e) {
-      setServicioError(e instanceof Error ? e.message : 'No se pudo rechazar el servicio.');
+      if (screenMounted.current) setServicioError(e instanceof Error ? e.message : 'No se pudo rechazar el servicio.');
     }
-  };
+  });
 
-  const deleteServicioRequest = async (id: number) => {
+  const deleteServicioRequest = (id: number) => runServiceAction(id, 'delete', async () => {
     setServicioError('');
     try {
       await deleteServicio(id, user.token);
+      if (!screenMounted.current) return;
       await loadServicios();
+      if (!screenMounted.current) return;
       setNotificationsRefreshKey((key) => key + 1);
     } catch (e) {
-      setServicioError(e instanceof Error ? e.message : 'No se pudo eliminar el servicio.');
+      if (screenMounted.current) setServicioError(e instanceof Error ? e.message : 'No se pudo eliminar el servicio.');
     }
-  };
+  });
 
   const shownServicios = servicios
     .filter((item) => matchesServicioFilter(item, servicioFilter))
@@ -521,11 +674,11 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           <View style={styles.dashboardAvailabilityCard}>
             <View style={styles.dashboardAvailabilityCopy}>
               <Text style={styles.dashboardAvailabilityTitle}>
-                {profileDraft.disponible && user.caregiverProfile?.verificado ? 'Disponible' : 'No disponible'}
+                {caregiverAvailable && user.caregiverProfile?.verificado ? 'Disponible' : 'No disponible'}
               </Text>
               <Text style={styles.dashboardAvailabilityHint}>
                 {user.caregiverProfile?.verificado
-                  ? profileDraft.disponible
+                  ? caregiverAvailable
                     ? 'Tu perfil aparece en cuidadores cercanos.'
                     : 'Activa tu disponibilidad para recibir solicitudes.'
                   : 'Completa tu verificación para activar el servicio.'}
@@ -533,29 +686,22 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
             </View>
             <Pressable
               accessibilityRole="switch"
-              accessibilityState={{ checked: profileDraft.disponible && !!user.caregiverProfile?.verificado }}
-              onPress={() => {
-                if (!user.caregiverProfile?.verificado) {
-                  onSelectTab('profile');
-                  showLocalizedAlert(language, 'Verificación requerida', 'Completa tu verificación desde tu Perfil.');
-                  return;
-                }
-                const next = !profileDraft.disponible;
-                setProfileDraft((draft) => ({ ...draft, disponible: next }));
-                onUpdateUser({ ...user, caregiverProfile: { ...user.caregiverProfile!, disponible: next } });
-                onAvailabilityChange?.(next);
-                if (user.caregiverProfile.apiId) {
-                  void updateCuidadorDisponible(user.caregiverProfile.apiId, next, user.token)
-                    .catch((error) => setProfileError(error instanceof Error ? error.message : 'No se pudo actualizar disponibilidad.'));
-                }
+              accessibilityState={{
+                checked: caregiverAvailable && !!user.caregiverProfile?.verificado,
+                disabled: availabilitySaving || signingOut,
               }}
+              disabled={availabilitySaving || signingOut}
+              onPress={() => { void toggleAvailability(); }}
               style={[
                 styles.switchTrack,
-                profileDraft.disponible && styles.switchTrackOn,
+                caregiverAvailable && styles.switchTrackOn,
                 !user.caregiverProfile?.verificado && styles.switchTrackDisabled,
+                availabilitySaving && styles.switchTrackBusy,
               ]}
             >
-              <View style={[styles.switchThumb, profileDraft.disponible && styles.switchThumbOn]} />
+              {availabilitySaving
+                ? <ActivityIndicator color={profilePalette.primary} size="small" />
+                : <View style={[styles.switchThumb, caregiverAvailable && styles.switchThumbOn]} />}
             </Pressable>
           </View>
           <View style={styles.dashboardSectionHeader}>
@@ -707,17 +853,38 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
               <View style={styles.serviceActions}>
                 <Pressable onPress={() => onOpenPaciente(s.abuelo_id)} style={styles.messageAction}><Text style={styles.messageActionText}>Ver paciente</Text></Pressable>
                 {!s.aceptado_por_cuidador && s.estado === 'activo' && (
-                  <Pressable onPress={() => void acceptServicioRequest(s.id)} style={styles.acceptButton}>
-                    <Text style={styles.acceptButtonText}>Aceptar</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={serviceActionInProgress !== null}
+                    onPress={() => { void acceptServicioRequest(s.id); }}
+                    style={[styles.acceptButton, serviceActionInProgress && styles.actionDisabled]}
+                  >
+                    {serviceActionInProgress?.id === s.id && serviceActionInProgress.kind === 'accept'
+                      ? <ActivityIndicator color={colors.white} size="small" />
+                      : <Text style={styles.acceptButtonText}>Aceptar</Text>}
                   </Pressable>
                 )}
                 {!s.aceptado_por_cuidador && s.estado === 'activo' && (
-                  <Pressable onPress={() => void rejectServicioRequest(s.id)} style={styles.rejectButton}>
-                    <Text style={styles.rejectButtonText}>Rechazar</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={serviceActionInProgress !== null}
+                    onPress={() => { void rejectServicioRequest(s.id); }}
+                    style={[styles.rejectButton, serviceActionInProgress && styles.actionDisabled]}
+                  >
+                    {serviceActionInProgress?.id === s.id && serviceActionInProgress.kind === 'reject'
+                      ? <ActivityIndicator color={colors.ink} size="small" />
+                      : <Text style={styles.rejectButtonText}>Rechazar</Text>}
                   </Pressable>
                 )}
-                <Pressable onPress={() => void deleteServicioRequest(s.id)} style={styles.deleteButton}>
-                  <Text style={styles.deleteButtonText}>Eliminar</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={serviceActionInProgress !== null}
+                  onPress={() => { void deleteServicioRequest(s.id); }}
+                  style={[styles.deleteButton, serviceActionInProgress && styles.actionDisabled]}
+                >
+                  {serviceActionInProgress?.id === s.id && serviceActionInProgress.kind === 'delete'
+                    ? <ActivityIndicator color={colors.accent} size="small" />
+                    : <Text style={styles.deleteButtonText}>Eliminar</Text>}
                 </Pressable>
               </View>
             </View>
@@ -736,9 +903,19 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                 uri={user.profilePhotoUri}
                 name={user.name}
                 size={72}
+                onBusyChange={setProfilePhotoSaving}
+                colorOverrides={{
+                  border: caregiverProfileColors.light,
+                  background: caregiverProfileColors.light,
+                  initial: caregiverProfileColors.primary,
+                  cameraBackground: caregiverProfileColors.primary,
+                  cameraForeground: caregiverProfileColors.white,
+                }}
                 onChange={async (uri) => {
                   onUpdateUser((current) =>
-                    current && current.email === user.email ? { ...current, profilePhotoUri: uri, photoUri: uri } : current);
+                    current && current.email === user.email && current.token === user.token
+                      ? { ...current, profilePhotoUri: uri, photoUri: uri }
+                      : current);
                   const apiId = user.caregiverProfile?.apiId;
                   if (apiId && user.token && !/^https?:\/\//i.test(uri)) {
                     try {
@@ -747,18 +924,21 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                         { uri, name: 'perfil.jpg', type: 'image/jpeg' },
                         user.token,
                       );
+                      if (!screenMounted.current) return;
                       if (res?.foto_url) {
                         onUpdateUser((current) =>
-                          current && current.email === user.email
+                          current && current.email === user.email && current.token === user.token
                             ? { ...current, profilePhotoUri: res.foto_url, photoUri: res.foto_url }
                             : current);
                       }
                     } catch (e) {
-                      showLocalizedAlert(
-                        language,
-                        'No se pudo guardar la foto en el servidor',
-                        e instanceof Error ? e.message : 'Intenta de nuevo.',
-                      );
+                      if (screenMounted.current) {
+                        showLocalizedAlert(
+                          language,
+                          'No se pudo guardar la foto en el servidor',
+                          e instanceof Error ? e.message : 'Intenta de nuevo.',
+                        );
+                      }
                     }
                   }
                 }}
@@ -774,9 +954,9 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                   </View>
                   <View style={[styles.profileVerificationBadge, user.caregiverProfile.verificado && styles.profileVerificationBadgeVerified]}>
                     {user.caregiverProfile.verificado ? (
-                      <ShieldCheck color={profilePalette.primary} size={14} strokeWidth={1.8} />
+                      <ShieldCheck color={caregiverProfileColors.primary} size={14} strokeWidth={1.8} />
                     ) : (
-                      <Clock3 color={profilePalette.secondary} size={14} strokeWidth={1.8} />
+                      <Clock3 color={caregiverProfileColors.secondary} size={14} strokeWidth={1.8} />
                     )}
                     <Text style={styles.profileVerificationBadgeText}>
                       {user.caregiverProfile.verificado ? 'Verificado' : 'Pendiente'}
@@ -816,45 +996,37 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
               </View>
             )}
             <View style={styles.profileAvailability}>
-              <View style={[styles.profileAvailabilityDot, profileDraft.disponible && user.caregiverProfile.verificado && styles.profileAvailabilityDotOn]} />
+              <View style={[styles.profileAvailabilityDot, caregiverAvailable && user.caregiverProfile.verificado && styles.profileAvailabilityDotOn]} />
               <View style={styles.profileAvailabilityCopy}>
                 <Text style={styles.profileAvailabilityTitle}>
-                  {profileDraft.disponible && user.caregiverProfile.verificado ? 'Disponible para recibir servicios' : 'No disponible'}
+                  {caregiverAvailable && user.caregiverProfile.verificado ? 'Disponible para recibir servicios' : 'No disponible'}
                 </Text>
                 <Text style={styles.profileAvailabilityHint}>
                   {!user.caregiverProfile.verificado
                     ? 'Completa tu verificación para activarte'
-                    : profileDraft.disponible && activeUntil
+                    : caregiverAvailable && activeUntil
                       ? 'Apareces en el mapa y cercanos · se desactiva a los 30 minutos'
                       : 'Enciéndelo para aparecer en el mapa y en cercanos'}
                 </Text>
               </View>
               <Pressable
                 accessibilityRole="switch"
-                accessibilityState={{ checked: profileDraft.disponible && !!user.caregiverProfile.verificado }}
-                onPress={() => {
-                  if (!user.caregiverProfile?.verificado) {
-                    showLocalizedAlert(
-                      language,
-                      'Verificación requerida',
-                      'No puedes estar activo si tu cuenta no está verificada. Sube tu INE y selfie en esta misma pantalla.',
-                    );
-                    return;
-                  }
-                  const next = !profileDraft.disponible;
-                  setProfileDraft((d) => ({ ...d, disponible: next }));
-                  onUpdateUser({ ...user, caregiverProfile: { ...user.caregiverProfile!, disponible: next } });
-                  onAvailabilityChange?.(next);
-                  if (!user.caregiverProfile?.apiId) return;
-                  setProfileError('');
-                  void (async () => {
-                    try { await updateCuidadorDisponible(user.caregiverProfile!.apiId!, next, user.token); }
-                    catch (e) { setProfileError(e instanceof Error ? e.message : 'No se pudo actualizar disponibilidad, se reintentará al guardar.'); }
-                  })();
+                accessibilityState={{
+                  checked: caregiverAvailable && !!user.caregiverProfile.verificado,
+                  disabled: availabilitySaving || signingOut,
                 }}
-                style={[styles.switchTrack, profileDraft.disponible && styles.switchTrackOn, !user.caregiverProfile.verificado && styles.switchTrackDisabled]}
+                disabled={availabilitySaving || signingOut}
+                onPress={() => { void toggleAvailability(); }}
+                style={[
+                  styles.switchTrack,
+                  caregiverAvailable && styles.switchTrackOn,
+                  !user.caregiverProfile.verificado && styles.switchTrackDisabled,
+                  availabilitySaving && styles.switchTrackBusy,
+                ]}
               >
-                <View style={[styles.switchThumb, profileDraft.disponible && styles.switchThumbOn]} />
+                {availabilitySaving
+                  ? <ActivityIndicator color={profilePalette.primary} size="small" />
+                  : <View style={[styles.switchThumb, caregiverAvailable && styles.switchThumbOn]} />}
               </Pressable>
             </View>
             {profileError ? <Text style={styles.locationError}>{profileError}</Text> : null}
@@ -875,19 +1047,37 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
               Sube una foto clara de tu INE y un selfie para que un administrador revise tu cuenta. Mientras tanto no puedes estar activo.
             </Text>
             <View style={styles.verificationRow}>
-              <Pressable onPress={() => askVerificationImage('ine')} style={styles.verificationPick}>
-                {ineUri ? <Image resizeMode="contain" source={{ uri: ineUri }} style={styles.verificationPreview} /> : <Text style={styles.verificationPickText}>Seleccionar INE</Text>}
+              <Pressable
+                accessibilityRole="button"
+                disabled={verificationImagePicking !== null || signingOut}
+                onPress={() => askVerificationImage('ine')}
+                style={[styles.verificationPick, verificationImagePicking !== null && styles.actionDisabled]}
+              >
+                {verificationImagePicking === 'ine'
+                  ? <ActivityIndicator color={profilePalette.primary} size="small" />
+                  : ineUri
+                    ? <Image resizeMode="contain" source={{ uri: ineUri }} style={styles.verificationPreview} />
+                    : <Text style={styles.verificationPickText}>Seleccionar INE</Text>}
               </Pressable>
-              <Pressable onPress={() => askVerificationImage('selfie')} style={styles.verificationPick}>
-                {selfieUri ? <Image resizeMode="contain" source={{ uri: selfieUri }} style={styles.verificationPreview} /> : <Text style={styles.verificationPickText}>Seleccionar selfie</Text>}
+              <Pressable
+                accessibilityRole="button"
+                disabled={verificationImagePicking !== null || signingOut}
+                onPress={() => askVerificationImage('selfie')}
+                style={[styles.verificationPick, verificationImagePicking !== null && styles.actionDisabled]}
+              >
+                {verificationImagePicking === 'selfie'
+                  ? <ActivityIndicator color={profilePalette.primary} size="small" />
+                  : selfieUri
+                    ? <Image resizeMode="contain" source={{ uri: selfieUri }} style={styles.verificationPreview} />
+                    : <Text style={styles.verificationPickText}>Seleccionar selfie</Text>}
               </Pressable>
             </View>
             {verificationSent && <Text style={styles.verificationReviewText}>Documentos enviados. Estamos en revisión.</Text>}
             {!!verificationError && <Text style={styles.locationError}>{verificationError}</Text>}
             <Pressable
-              disabled={verificationSaving}
+              disabled={verificationSaving || verificationImagePicking !== null || signingOut}
               onPress={() => { void submitVerification(); }}
-              style={styles.saveLocationButton}
+              style={[styles.saveLocationButton, verificationImagePicking !== null && styles.actionDisabled]}
             >
               <Text style={styles.saveLocationText}>
                 {verificationSaving ? 'Enviando...' : verificationSent ? 'Volver a enviar documentos' : 'Enviar documentos'}
@@ -922,25 +1112,17 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
               </View>
               <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={openLocationSettings} style={styles.profileActionRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={openLocationSettings}
+              style={[styles.profileActionRow, styles.profileActionRowLast]}
+            >
               <View style={styles.profileMenuIcon}><MapPin color={profilePalette.primary} size={19} strokeWidth={1.8} /></View>
               <View style={styles.profileMenuCopy}>
                 <Text style={styles.profileMenuTitle}>Direcciones y ubicaciones</Text>
                 <Text numberOfLines={1} style={styles.profileMenuSubtitle}>
                   {user.caregiverProfile.serviceLocation || 'Configura tu zona de servicio'}
                 </Text>
-              </View>
-              <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setProfileSettingsVisible(true)}
-              style={[styles.profileActionRow, styles.profileActionRowLast]}
-            >
-              <View style={styles.profileMenuIcon}><Settings2 color={profilePalette.primary} size={19} strokeWidth={1.8} /></View>
-              <View style={styles.profileMenuCopy}>
-                <Text style={styles.profileMenuTitle}>Preferencias y seguridad</Text>
-                <Text style={styles.profileMenuSubtitle}>Apariencia, idioma y cuenta</Text>
               </View>
               <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
             </Pressable>
@@ -968,15 +1150,15 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                   <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
                   <Text style={styles.profileModalTitle}>Editar información</Text>
                   <Text style={styles.profileModalSubtitle}>Actualiza los datos que ven las familias en tu perfil.</Text>
-                  <TextInput style={styles.locationInput} placeholder="Nombre" value={profileDraft.name} onChangeText={(v) => setProfileDraft((d) => ({ ...d, name: v }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Teléfono" value={profileDraft.phone} onChangeText={(v) => setProfileDraft((d) => ({ ...d, phone: v }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Título profesional" value={profileDraft.professionalTitle} onChangeText={(v) => setProfileDraft((d) => ({ ...d, professionalTitle: v }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Cédula" value={profileDraft.identificationNumber} onChangeText={(v) => setProfileDraft((d) => ({ ...d, identificationNumber: v }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="RFC" value={profileDraft.rfc} onChangeText={(v) => setProfileDraft((d) => ({ ...d, rfc: v }))} autoCapitalize="characters" />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Descripción" value={profileDraft.description} onChangeText={(v) => setProfileDraft((d) => ({ ...d, description: v }))} multiline />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Años experiencia" keyboardType="numeric" value={profileDraft.yearsExperience} onChangeText={(v) => setProfileDraft((d) => ({ ...d, yearsExperience: v.replace(/\D/g, '') }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Tarifa hora" keyboardType="numeric" value={profileDraft.hourlyRate} onChangeText={(v) => setProfileDraft((d) => ({ ...d, hourlyRate: v.replace(/[^\d.]/g, '') }))} />
-                  <TextInput style={[styles.locationInput, { marginTop: 8 }]} placeholder="Especialidades (coma)" value={profileDraft.specialties} onChangeText={(v) => setProfileDraft((d) => ({ ...d, specialties: v }))} />
+                      <TextInput editable={!profileSaving} style={styles.locationInput} placeholder="Nombre" value={profileDraft.name} onChangeText={(v) => setProfileDraft((d) => ({ ...d, name: v }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Teléfono" value={profileDraft.phone} onChangeText={(v) => setProfileDraft((d) => ({ ...d, phone: v }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Título profesional" value={profileDraft.professionalTitle} onChangeText={(v) => setProfileDraft((d) => ({ ...d, professionalTitle: v }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Cédula" value={profileDraft.identificationNumber} onChangeText={(v) => setProfileDraft((d) => ({ ...d, identificationNumber: v }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="RFC" value={profileDraft.rfc} onChangeText={(v) => setProfileDraft((d) => ({ ...d, rfc: v }))} autoCapitalize="characters" />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Descripción" value={profileDraft.description} onChangeText={(v) => setProfileDraft((d) => ({ ...d, description: v }))} multiline />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Años experiencia" keyboardType="numeric" value={profileDraft.yearsExperience} onChangeText={(v) => setProfileDraft((d) => ({ ...d, yearsExperience: v.replace(/\D/g, '') }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Tarifa hora" keyboardType="numeric" value={profileDraft.hourlyRate} onChangeText={(v) => setProfileDraft((d) => ({ ...d, hourlyRate: v.replace(/[^\d.]/g, '') }))} />
+                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Especialidades (coma)" value={profileDraft.specialties} onChangeText={(v) => setProfileDraft((d) => ({ ...d, specialties: v }))} />
                   {profileError ? <Text style={styles.locationError}>{profileError}</Text> : null}
                   <Pressable disabled={profileSaving} onPress={() => void saveCaregiverProfile()} style={styles.saveLocationButton}><Text style={styles.saveLocationText}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</Text></Pressable>
                   <Pressable disabled={profileSaving} onPress={() => setProfileConfirmation('discardProfile')} style={styles.signOutButton}><Text style={styles.signOutText}>Cancelar</Text></Pressable>
@@ -987,43 +1169,57 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           </Modal>
 
           <View onLayout={(event) => { locationSectionOffset.current = event.nativeEvent.layout.y; }}>
-            <LocationEditor coordinates={user.caregiverProfile.serviceCoordinates} location={user.caregiverProfile.serviceLocation} onSave={onSaveLocation} />
+            <LocationEditor
+              coordinates={user.caregiverProfile.serviceCoordinates}
+              location={user.caregiverProfile.serviceLocation}
+              onBusyChange={setLocationActionBusy}
+              onSave={onSaveLocation}
+            />
           </View>
 
           <Text style={styles.profileGroupTitle}>Cuenta y sesión</Text>
           <View style={styles.accountActions}>
-            <Pressable disabled={profileSaving} onPress={() => setProfileConfirmation('removeProfile')} style={styles.accountActionRow}>
+            <Pressable
+              disabled={hasPendingCaregiverAction}
+              onPress={() => setProfileConfirmation('removeProfile')}
+              style={[styles.accountActionRow, hasPendingCaregiverAction && styles.actionDisabled]}
+            >
               <View style={styles.accountActionLeading}>
                 <Trash2 color={profilePalette.primary} size={18} strokeWidth={1.8} />
                 <Text style={styles.accountActionTextDanger}>{profileSaving ? 'Eliminando perfil...' : 'Eliminar perfil de cuidador'}</Text>
               </View>
               <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
             </Pressable>
-            <Pressable disabled={profileSaving} onPress={() => setProfileConfirmation('deleteAccount')} style={styles.accountActionRow}>
+            <Pressable
+              disabled={hasPendingCaregiverAction}
+              onPress={() => setProfileConfirmation('deleteAccount')}
+              style={[styles.accountActionRow, hasPendingCaregiverAction && styles.actionDisabled]}
+            >
               <View style={styles.accountActionLeading}>
                 <Trash2 color={profilePalette.primary} size={18} strokeWidth={1.8} />
                 <Text style={styles.accountActionTextDanger}>{profileSaving ? 'Eliminando cuenta...' : 'Eliminar cuenta'}</Text>
               </View>
               <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
             </Pressable>
-            <Pressable onPress={confirmSignOut} style={[styles.accountActionRow, styles.accountSignOut]}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={hasPendingCaregiverAction}
+              onPress={confirmSignOut}
+              style={[
+                styles.accountActionRow,
+                styles.accountSignOut,
+                hasPendingCaregiverAction && styles.actionDisabled,
+              ]}
+            >
               <View style={styles.accountActionLeading}>
-                <LogOut color={profilePalette.primary} size={18} strokeWidth={1.8} />
-                <Text style={styles.accountActionText}>Cerrar sesión</Text>
+                <LogOut color={caregiverProfileColors.danger} size={18} strokeWidth={1.8} />
+                <Text style={styles.accountSignOutText}>{signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}</Text>
               </View>
-              <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />
+              {signingOut
+                ? <ActivityIndicator color={caregiverProfileColors.danger} size="small" />
+                : <ChevronRight color={profilePalette.neutral} size={20} strokeWidth={1.8} />}
             </Pressable>
           </View>
-          <ProfileScreen
-            onClose={() => setProfileSettingsVisible(false)}
-            onEditProfile={startEditingProfile}
-            onOpenAppointments={() => onSelectTab('clients')}
-            onOpenLocations={openLocationSettings}
-            onOpenTab={onSelectTab}
-            onSignOut={onSignOut}
-            user={user}
-            visible={profileSettingsVisible}
-          />
           <ConfirmationModal
             visible={!!profileConfirmation}
             title={profileConfirmation === 'removeProfile'
@@ -1051,10 +1247,12 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
 function LocationEditor({
   coordinates: initialCoordinates,
   location,
+  onBusyChange,
   onSave,
 }: {
   coordinates?: Coordinates;
   location: string;
+  onBusyChange: (busy: boolean) => void;
   onSave: (location: string, coordinates?: Coordinates) => void;
 }) {
   const [value, setValue] = useState(location);
@@ -1062,12 +1260,24 @@ function LocationEditor({
   const [coordinates, setCoordinates] = useState(initialCoordinates);
   const [isLocating, setIsLocating] = useState(false);
   const [expanded, setExpanded] = useState(!initialCoordinates);
+  const [saving, setSaving] = useState(false);
+  const operationInProgress = useRef(false);
+  const isMounted = useRef(true);
 
-  const useCurrentLocation = async () => {
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
+
+  const requestCurrentLocation = async () => {
+    if (operationInProgress.current) return;
+    operationInProgress.current = true;
     setIsLocating(true);
     setError('');
+    onBusyChange(true);
     try {
       const result = await getCurrentServiceLocation();
+      if (!isMounted.current) return;
       if (!result.granted) {
         setError('Permite el acceso a tu ubicación para mostrarla en el mapa.');
         return;
@@ -1076,34 +1286,53 @@ function LocationEditor({
       setCoordinates(result.coordinates);
       setExpanded(false);
     } catch (locationError) {
-      setError(locationError instanceof Error ? locationError.message : 'No se pudo obtener la ubicación actual.');
+      if (isMounted.current) {
+        setError(locationError instanceof Error ? locationError.message : 'No se pudo obtener la ubicación actual.');
+      }
     } finally {
-      setIsLocating(false);
+      operationInProgress.current = false;
+      if (isMounted.current) {
+        setIsLocating(false);
+        onBusyChange(false);
+      }
     }
   };
 
-  const [saving, setSaving] = useState(false);
   const save = async () => {
+    if (operationInProgress.current) return;
     const nextLocation = value.trim();
     if (!coordinates) {
       setError('Usa tu ubicación actual para colocar el pin en el mapa.');
       return;
     }
+    operationInProgress.current = true;
     setSaving(true);
     setError('');
+    onBusyChange(true);
     try {
       await onSave(nextLocation || 'Ubicación actual', coordinates);
-      setExpanded(false);
+      if (isMounted.current) setExpanded(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo guardar la ubicación.');
+      if (isMounted.current) {
+        setError(e instanceof Error ? e.message : 'No se pudo guardar la ubicación.');
+      }
     } finally {
-      setSaving(false);
+      operationInProgress.current = false;
+      if (isMounted.current) {
+        setSaving(false);
+        onBusyChange(false);
+      }
     }
   };
 
   return (
     <View style={styles.locationCard}>
-      <Pressable onPress={() => setExpanded((v) => !v)} style={styles.locationHeading}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={saving || isLocating}
+        onPress={() => setExpanded((v) => !v)}
+        style={styles.locationHeading}
+      >
         <View style={styles.locationIcon}><View style={styles.pinOuter}><View style={styles.pinInner} /></View></View>
         <View style={{ flex: 1 }}>
           <Text style={styles.sectionTitle}>Zona de servicio</Text>
@@ -1114,7 +1343,12 @@ function LocationEditor({
 
       {expanded ? (
         <>
-          <Pressable disabled={isLocating} onPress={useCurrentLocation} style={styles.useLocationButton}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isLocating || saving}
+            onPress={() => { void requestCurrentLocation(); }}
+            style={[styles.useLocationButton, (isLocating || saving) && styles.actionDisabled]}
+          >
             <Text style={styles.useLocationText}>{isLocating ? 'Buscando ubicación...' : 'Usar mi ubicación actual'}</Text>
           </Pressable>
           {coordinates ? (
@@ -1130,6 +1364,7 @@ function LocationEditor({
           )}
           <TextInput
             accessibilityLabel="Ubicación del cuidador"
+            editable={!isLocating && !saving}
             onChangeText={(text) => { setValue(text); setError(''); }}
             placeholder="Etiqueta de tu zona (opcional)"
             placeholderTextColor={colors.line}
@@ -1137,7 +1372,12 @@ function LocationEditor({
             value={value}
           />
           {!!error && <Text accessibilityRole="alert" style={styles.locationError}>{error}</Text>}
-          <Pressable disabled={saving} onPress={() => void save()} style={styles.saveLocationButton}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={saving || isLocating}
+            onPress={() => { void save(); }}
+            style={[styles.saveLocationButton, (saving || isLocating) && styles.actionDisabled]}
+          >
             <Text style={styles.saveLocationText}>{saving ? 'Guardando...' : 'Guardar ubicación'}</Text>
           </Pressable>
         </>
@@ -1155,46 +1395,58 @@ function ProfileStat({ value, label }: { value: string; label: string }) {
   );
 }
 
+const caregiverProfileColors = {
+  ink: '#0F172A',
+  text: '#1E293B',
+  secondary: '#5B7BA6',
+  primary: '#233554',
+  light: '#B8CBE8',
+  neutral: '#CBD5E1',
+  white: '#FFFFFF',
+  canvas: '#F7F9FC',
+  danger: '#9F3A40',
+};
+
 const styles = createThemedStyles(() => StyleSheet.create({
   screen: { backgroundColor: colors.canvas, flex: 1 },
   contentScroll: { flex: 1 },
   page: { paddingHorizontal: 19, paddingTop: 24, paddingBottom: 48 },
   profilePage: { backgroundColor: profilePalette.canvas, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 120 },
   profileScreenHeader: { marginBottom: 14 },
-  profileScreenTitle: { color: profilePalette.ink, fontSize: 24, fontWeight: '800' },
+  profileScreenTitle: { color: caregiverProfileColors.ink, fontSize: 24, fontWeight: '800' },
   pageTitle: { color: colors.tealDark, fontSize: 25, fontWeight: '800' },
   subtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
   profileModalTitle: { color: profilePalette.ink, fontSize: 22, fontWeight: '800' },
   profileModalSubtitle: { color: profilePalette.secondary, fontSize: 12, lineHeight: 18, marginTop: 5 },
-  profileHero: { backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 16, borderWidth: 1, marginBottom: 13, padding: 15 },
+  profileHero: { backgroundColor: caregiverProfileColors.white, borderColor: caregiverProfileColors.neutral, borderRadius: 16, borderWidth: 1, marginBottom: 13, padding: 15 },
   profileIdentityRow: { alignItems: 'flex-start', flexDirection: 'row' },
   profileIdentityCopy: { flex: 1, marginLeft: 12, minWidth: 0 },
-  profileDisplayName: { color: profilePalette.ink, fontSize: 17, fontWeight: '800' },
-  profileDisplaySubtitle: { color: profilePalette.secondary, fontSize: 11, marginTop: 3 },
-  profileContact: { color: profilePalette.ink, fontSize: 10, marginTop: 4 },
+  profileDisplayName: { color: caregiverProfileColors.ink, fontSize: 17, fontWeight: '800' },
+  profileDisplaySubtitle: { color: caregiverProfileColors.secondary, fontSize: 11, marginTop: 3 },
+  profileContact: { color: caregiverProfileColors.text, fontSize: 10, marginTop: 4 },
   profileBadges: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  profileRoleBadge: { backgroundColor: profilePalette.primary, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5 },
-  profileRoleBadgeText: { color: profilePalette.white, fontSize: 9, fontWeight: '700' },
-  profileVerificationBadge: { alignItems: 'center', backgroundColor: profilePalette.light, borderRadius: 12, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 5 },
-  profileVerificationBadgeVerified: { backgroundColor: profilePalette.light },
-  profileVerificationBadgeText: { color: profilePalette.primary, fontSize: 9, fontWeight: '700' },
-  profileStats: { alignItems: 'center', backgroundColor: profilePalette.light, borderRadius: 13, flexDirection: 'row', justifyContent: 'space-around', marginTop: 14, paddingVertical: 11 },
+  profileRoleBadge: { backgroundColor: caregiverProfileColors.primary, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5 },
+  profileRoleBadgeText: { color: caregiverProfileColors.white, fontSize: 9, fontWeight: '700' },
+  profileVerificationBadge: { alignItems: 'center', backgroundColor: caregiverProfileColors.light, borderRadius: 12, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 5 },
+  profileVerificationBadgeVerified: { backgroundColor: caregiverProfileColors.light },
+  profileVerificationBadgeText: { color: caregiverProfileColors.primary, fontSize: 9, fontWeight: '700' },
+  profileStats: { alignItems: 'center', backgroundColor: caregiverProfileColors.light, borderRadius: 13, flexDirection: 'row', justifyContent: 'space-around', marginTop: 14, paddingVertical: 11 },
   profileStat: { alignItems: 'center', flex: 1 },
-  profileStatValue: { color: profilePalette.ink, fontSize: 16, fontWeight: '800' },
-  profileStatLabel: { color: profilePalette.primary, fontSize: 9, marginTop: 4, textAlign: 'center' },
-  profileStatDivider: { backgroundColor: profilePalette.neutral, height: 30, width: 1 },
-  profileSchedule: { color: profilePalette.primary, fontSize: 10, lineHeight: 15, marginTop: 10 },
-  profileIdentityDetails: { borderColor: profilePalette.neutral, borderRadius: 12, borderWidth: 1, flexDirection: 'row', marginTop: 10, paddingHorizontal: 10, paddingVertical: 9 },
+  profileStatValue: { color: caregiverProfileColors.ink, fontSize: 16, fontWeight: '800' },
+  profileStatLabel: { color: caregiverProfileColors.primary, fontSize: 9, marginTop: 4, textAlign: 'center' },
+  profileStatDivider: { backgroundColor: caregiverProfileColors.neutral, height: 30, width: 1 },
+  profileSchedule: { color: caregiverProfileColors.primary, fontSize: 10, lineHeight: 15, marginTop: 10 },
+  profileIdentityDetails: { borderColor: caregiverProfileColors.neutral, borderRadius: 12, borderWidth: 1, flexDirection: 'row', marginTop: 10, paddingHorizontal: 10, paddingVertical: 9 },
   profileIdentityDetail: { flex: 1, minWidth: 0, paddingRight: 7 },
-  profileIdentityLabel: { color: profilePalette.secondary, fontSize: 9, fontWeight: '700' },
-  profileIdentityValue: { color: profilePalette.ink, fontSize: 10, marginTop: 3 },
-  caregiverProfileDescription: { color: profilePalette.primary, fontSize: 10, lineHeight: 15, marginTop: 10 },
-  profileAvailability: { alignItems: 'center', backgroundColor: profilePalette.canvas, borderRadius: 12, flexDirection: 'row', marginTop: 12, paddingHorizontal: 11, paddingVertical: 10 },
-  profileAvailabilityDot: { backgroundColor: profilePalette.neutral, borderRadius: 5, height: 10, width: 10 },
-  profileAvailabilityDotOn: { backgroundColor: profilePalette.primary },
+  profileIdentityLabel: { color: caregiverProfileColors.secondary, fontSize: 9, fontWeight: '700' },
+  profileIdentityValue: { color: caregiverProfileColors.text, fontSize: 10, marginTop: 3 },
+  caregiverProfileDescription: { color: caregiverProfileColors.primary, fontSize: 10, lineHeight: 15, marginTop: 10 },
+  profileAvailability: { alignItems: 'center', backgroundColor: caregiverProfileColors.canvas, borderRadius: 12, flexDirection: 'row', marginTop: 12, paddingHorizontal: 11, paddingVertical: 10 },
+  profileAvailabilityDot: { backgroundColor: caregiverProfileColors.neutral, borderRadius: 5, height: 10, width: 10 },
+  profileAvailabilityDotOn: { backgroundColor: caregiverProfileColors.primary },
   profileAvailabilityCopy: { flex: 1, marginLeft: 9 },
-  profileAvailabilityTitle: { color: profilePalette.ink, fontSize: 11, fontWeight: '800' },
-  profileAvailabilityHint: { color: profilePalette.secondary, fontSize: 9, lineHeight: 13, marginTop: 3 },
+  profileAvailabilityTitle: { color: caregiverProfileColors.ink, fontSize: 11, fontWeight: '800' },
+  profileAvailabilityHint: { color: caregiverProfileColors.secondary, fontSize: 9, lineHeight: 13, marginTop: 3 },
   summaryCard: { alignItems: 'center', backgroundColor: colors.tealPale, borderRadius: 16, flexDirection: 'row', marginTop: 19, padding: 14 },
   summaryIcon: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 22, height: 44, justifyContent: 'center', width: 44 },
   summaryIconText: { color: colors.tealDark, fontSize: 23 },
@@ -1313,10 +1565,12 @@ const styles = createThemedStyles(() => StyleSheet.create({
   accountSignOut: { backgroundColor: profilePalette.light, borderBottomWidth: 0, borderRadius: 12, marginBottom: 9, marginTop: 8, minHeight: 48, paddingHorizontal: 10 },
   accountActionText: { color: profilePalette.ink, fontSize: 13, fontWeight: '700' },
   accountActionTextDanger: { color: profilePalette.primary, flexShrink: 1, fontSize: 12, fontWeight: '700' },
+  accountSignOutText: { color: caregiverProfileColors.danger, fontSize: 13, fontWeight: '700' },
+  actionDisabled: { opacity: 0.55 },
   profileDescription: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 7 },
   detailText: { color: colors.tealDark, fontSize: 10, fontWeight: '700', marginTop: 7 },
   specialties: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
-  specialtyChip: { backgroundColor: profilePalette.light, borderRadius: 11, color: profilePalette.primary, fontSize: 9, marginBottom: 5, marginRight: 5, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 6 },
+  specialtyChip: { backgroundColor: caregiverProfileColors.light, borderRadius: 11, color: caregiverProfileColors.primary, fontSize: 9, marginBottom: 5, marginRight: 5, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 6 },
   signOutButton: { alignItems: 'center', borderColor: profilePalette.neutral, borderRadius: 12, borderWidth: 1, marginTop: 14, paddingVertical: 12 },
   signOutText: { color: profilePalette.primary, fontSize: 12, fontWeight: '700' },
   modalBackdrop: { alignItems: 'center', backgroundColor: profilePalette.ink, flex: 1, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 24 },
@@ -1326,6 +1580,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
   switchTrack: { width: 48, height: 28, borderRadius: 14, backgroundColor: profilePalette.neutral, padding: 2 },
   switchTrackOn: { backgroundColor: profilePalette.primary },
   switchTrackDisabled: { opacity: 0.45 },
+  switchTrackBusy: { alignItems: 'center', justifyContent: 'center' },
   switchThumb: { width: 24, height: 24, borderRadius: 12, backgroundColor: profilePalette.surface },
   switchThumbOn: { marginLeft: 20 },
   dashboardAvailabilityCard: { alignItems: 'center', backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginTop: 12, padding: 14 },

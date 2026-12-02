@@ -23,6 +23,19 @@
     "plugins": [
       "expo-font",
       [
+        "expo-status-bar",
+        {
+          "style": "dark"
+        }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "light"
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Permite que Qualify seleccione fotos para tu perfil y documentos de verificación.",

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { colors as themeColors, createThemedStyles } from '../theme';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, useWindowDimensions, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
 import { ScreenTransition } from '../components/ScreenTransition';
+import { AppScreen } from '../components/AppScreen';
 import { getCuidadores, loginUser, recuperarPassword, registerUser, restablecerPassword } from '../api/auth';
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { AccountRole, Coordinates, UserAccount } from '../types';
@@ -36,6 +37,9 @@ type Props = {
 };
 
 export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const compactLayout = windowHeight < 700;
+  const horizontalPadding = Math.max(16, Math.min(24, windowWidth * 0.055));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -380,29 +384,42 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
 
   return (
     <ScreenTransition style={styles.screen}>
-      <View style={styles.screen}>
-        <Image
-          accessible={false}
-          pointerEvents="none"
-          resizeMode="cover"
-          source={require('../IMG/login.png')}
-          style={styles.backgroundImage}
-        />
+      <AppScreen
+        background={(
+          <Image
+            accessible={false}
+            resizeMode="cover"
+            source={require('../IMG/login.png')}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        backgroundColor="#0B5BC3"
+        keyboardAware
+        navigationBarStyle="dark"
+        statusBarStyle="light"
+      >
         <Pressable accessibilityLabel="Volver" accessibilityRole="button" onPress={onBack} style={styles.back}>
           <Text style={styles.backText}>{'‹'}</Text>
         </Pressable>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-          keyboardVerticalOffset={0}
-          style={styles.keyboardAvoiding}
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingVertical: compactLayout ? 8 : 16,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.scrollView}
         >
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            style={styles.scrollView}
-          >
-            <View style={[styles.formPanel, !isSignup && styles.loginFormPanel]}>
+            {!isSignup ? <View style={styles.loginSpacer} /> : null}
+            <View style={[
+              styles.formPanel,
+              !isSignup && styles.loginFormPanel,
+              compactLayout && styles.compactFormPanel,
+              compactLayout && !isSignup && styles.compactLoginFormPanel,
+            ]}>
               <View style={styles.brandLockup}>
                 {isSignup && (
                   <View style={styles.brandMark}><Text style={styles.brandMarkText}>Q</Text></View>
@@ -414,7 +431,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
               <Text style={[styles.eyebrow, !isSignup && styles.loginText]}>
                 {isSignup ? 'ÚNETE A QUALIFY' : 'TU ESPACIO DE CONFIANZA'}
               </Text>
-              <Text style={[styles.title, !isSignup && styles.loginText]}>
+              <Text style={[styles.title, compactLayout && styles.compactTitle, !isSignup && styles.loginText]}>
                 {isSignup ? 'Crea tu cuenta' : 'Qué gusto verte'}
               </Text>
               {isSignup && (
@@ -602,9 +619,8 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
                 </Pressable>
               </View>
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </View>
+        </ScrollView>
+      </AppScreen>
 
       <Modal animationType="fade" transparent visible={showRecoveryModal} onRequestClose={() => setShowRecoveryModal(false)}>
         <View style={styles.modalBackdrop}>
@@ -747,7 +763,6 @@ function RoleOption({
 
 const styles = createThemedStyles(() => StyleSheet.create({
   screen: { backgroundColor: authColors.canvas, flex: 1 },
-  backgroundImage: { bottom: 0, height: '100%', left: 0, position: 'absolute', right: 0, top: 0, width: '100%' },
   back: {
     alignItems: 'center',
     backgroundColor: authColors.surface,
@@ -764,9 +779,9 @@ const styles = createThemedStyles(() => StyleSheet.create({
     zIndex: 2,
   },
   backText: { color: authColors.ink, fontSize: 32, lineHeight: 36, marginTop: -4 },
-  keyboardAvoiding: { flex: 1 },
   scrollView: { flex: 1 },
-  scrollContent: { flexGrow: 1, justifyContent: 'flex-end' },
+  scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
+  loginSpacer: { flexGrow: 1, minHeight: 0 },
   formPanel: {
     alignSelf: 'center',
     backgroundColor: authColors.surface,
@@ -778,6 +793,13 @@ const styles = createThemedStyles(() => StyleSheet.create({
     paddingTop: 22,
     width: '100%',
   },
+  compactFormPanel: { paddingBottom: 15, paddingHorizontal: 18, paddingTop: 16 },
+  compactLoginFormPanel: {
+    backgroundColor: 'rgba(6, 43, 98, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderRadius: 22,
+    borderWidth: 1,
+  },
   loginFormPanel: { backgroundColor: 'transparent', borderRadius: 0 },
   loginBrand: { marginLeft: 0 },
   loginText: { color: authColors.white },
@@ -787,6 +809,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
   brand: { color: authColors.ink, fontSize: 17, fontWeight: '800', marginLeft: 9 },
   eyebrow: { color: authColors.secondary, fontSize: 10, fontWeight: '800', letterSpacing: 1.2, textAlign: 'center' },
   title: { color: authColors.ink, fontSize: 28, fontWeight: '800', marginTop: 8, textAlign: 'center' },
+  compactTitle: { fontSize: 24, marginTop: 6 },
   subtitle: { color: authColors.secondary, fontSize: 13, lineHeight: 20, marginBottom: 20, marginTop: 8, textAlign: 'center' },
   roleRow: { flexDirection: 'row', marginBottom: 18 },
   roleOption: { alignItems: 'center', backgroundColor: authColors.surface, borderColor: authColors.neutral, borderRadius: 13, borderWidth: 1, flex: 1, marginRight: 8, minHeight: 105, paddingHorizontal: 8, paddingVertical: 11 },

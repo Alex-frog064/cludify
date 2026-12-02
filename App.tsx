@@ -1,8 +1,7 @@
-import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState } from 'react-native';
+import { ActivityIndicator, AppState, Text, View } from 'react-native';
 import * as Location from 'expo-location';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppSettingsProvider, useAppSettings } from './src/context/AppSettingsContext';
 import { showLocalizedAlert } from './src/utils/localizedAlert';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -18,8 +17,11 @@ import { BottomTabBar, CaregiverTabKey, FamilyTabKey, TabKey } from './src/compo
 import { createCuidador, createUbicacionTiempoReal, getAbuelos, getCuidadores, getServicios, iniciarConsulta, subirFotoCuidador, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario } from './src/api/auth';
 import { Caregiver, Servicio, UserAccount } from './src/types';
 import { colors } from './src/theme';
+import { AppScreen } from './src/components/AppScreen';
+import type { ReactNode } from 'react';
 
 type AuthMode = 'login' | 'signup';
+type SignOutOptions = { deactivateAvailability?: boolean };
 
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 
@@ -54,6 +56,7 @@ function AppContent() {
   const [signedInUser, setSignedInUser] = useState<UserAccount | null>(null);
   const [caregiverSetup, setCaregiverSetup] = useState<UserAccount | null>(null);
   const [availabilityActivatedAt, setAvailabilityActivatedAt] = useState<number | null>(null);
+  const [signOutInProgress, setSignOutInProgress] = useState(false);
 
   const reporterApiId = signedInUser?.caregiverProfile?.apiId;
   const reporterToken = signedInUser?.token;
@@ -63,6 +66,15 @@ function AppContent() {
   const needsVerification = signedInUser?.role === 'caregiver'
     && !!signedInUser.caregiverProfile
     && signedInUser.caregiverProfile.verificado !== true;
+
+  const renderAppScreen = (children: ReactNode) => (
+    <AppScreen
+      navigationBarStyle={themeMode === 'dark' ? 'dark' : 'light'}
+      statusBarStyle={themeMode === 'dark' ? 'light' : 'dark'}
+    >
+      {children}
+    </AppScreen>
+  );
 
   useEffect(() => {
     if (!needsVerification || !reporterApiId || !reporterToken) return;
@@ -147,13 +159,19 @@ function AppContent() {
   }, [reporterAvailable, availabilityActivatedAt, reporterApiId, reporterToken, language]);
 
   if (!ready) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ alignItems: 'center', backgroundColor: colors.canvas, flex: 1, justifyContent: 'center' }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <ActivityIndicator color={colors.teal} />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.teal} />
+      </View>,
+    );
+  }
+
+  if (signOutInProgress) {
+    return renderAppScreen(
+      <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.teal} />
+        <Text style={{ color: colors.ink, fontSize: 14, marginTop: 12 }}>Cerrando sesión...</Text>
+      </View>,
     );
   }
 
@@ -179,20 +197,43 @@ function AppContent() {
     setActiveTab('account');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async ({ deactivateAvailability = true }: SignOutOptions = {}) => {
+    if (signOutInProgress) return;
+    const userToSignOut = signedInUser;
+    setSignOutInProgress(true);
     setSignedInUser(null);
-    setCaregiverSetup(null);
-    setAvailabilityActivatedAt(null);
-    setAuthMode(null);
-    setHasStarted(false);
-    setActiveTab('explore');
-    setSelectedCaregiver(null);
-    setSelectedPatient(null);
-    setServiceRequestCaregiver(null);
-    setEditingServicio(null);
-    setServicioRefreshKey(0);
-    setActiveConsultaId(null);
-    setChatLoading(false);
+    let availabilityError: unknown;
+    try {
+      const caregiver = userToSignOut?.role === 'caregiver' ? userToSignOut.caregiverProfile : undefined;
+      if (deactivateAvailability && caregiver?.disponible && caregiver.apiId) {
+        await updateCuidadorDisponible(caregiver.apiId, false, userToSignOut?.token);
+      }
+    } catch (error) {
+      availabilityError = error;
+    } finally {
+      setSignedInUser(null);
+      setCaregiverSetup(null);
+      setAvailabilityActivatedAt(null);
+      setAuthMode('login');
+      setHasStarted(true);
+      setActiveTab('explore');
+      setSelectedCaregiver(null);
+      setSelectedPatient(null);
+      setServiceRequestCaregiver(null);
+      setEditingServicio(null);
+      setServicioRefreshKey(0);
+      setActiveConsultaId(null);
+      setChatLoading(false);
+      setSignOutInProgress(false);
+    }
+
+    if (availabilityError) {
+      showLocalizedAlert(
+        language,
+        'Sesión cerrada',
+        `No se pudo desactivar tu disponibilidad en el servidor. ${availabilityError instanceof Error ? availabilityError.message : 'Comprueba tu estado más tarde.'}`,
+      );
+    }
   };
 
   const handleRequestCare = () => {
@@ -357,135 +398,100 @@ function AppContent() {
   };
 
   if (caregiverSetup) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <CaregiverOnboardingScreen
-            account={caregiverSetup}
-            onCancel={() => {
-              setCaregiverSetup(null);
-              setActiveTab('account');
-            }}
-            onComplete={finishCaregiverProfile}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <CaregiverOnboardingScreen
+        account={caregiverSetup}
+        onCancel={() => {
+          setCaregiverSetup(null);
+          setActiveTab('account');
+        }}
+        onComplete={finishCaregiverProfile}
+      />,
     );
   }
 
   if (authMode) {
     return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <AuthScreen
-            mode={authMode}
-            onBack={() => setAuthMode(null)}
-            onChangeMode={setAuthMode}
-            onComplete={handleAuthComplete}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+      <AuthScreen
+        mode={authMode}
+        onBack={() => setAuthMode(null)}
+        onChangeMode={setAuthMode}
+        onComplete={handleAuthComplete}
+      />
     );
   }
 
   if (!hasStarted) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <WelcomeScreen onBegin={() => setAuthMode('login')} />
-        </SafeAreaView>
-      </SafeAreaProvider>
-    );
+    return <WelcomeScreen onBegin={() => setAuthMode('login')} />;
   }
 
   if (selectedPatient) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <ClientProfileScreen
-            abueloId={selectedPatient.abueloId}
-            familiarNombre={selectedPatient.familiarNombre}
-            consultaId={selectedPatient.consultaId}
-            token={signedInUser?.token}
-            onBack={() => setSelectedPatient(null)}
-            onOpenChat={() => {
-              if (selectedPatient.consultaId) handleOpenConsulta(selectedPatient.consultaId);
-              else setSelectedPatient(null);
-            }}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <ClientProfileScreen
+        abueloId={selectedPatient.abueloId}
+        familiarNombre={selectedPatient.familiarNombre}
+        consultaId={selectedPatient.consultaId}
+        token={signedInUser?.token}
+        onBack={() => setSelectedPatient(null)}
+        onOpenChat={() => {
+          if (selectedPatient.consultaId) handleOpenConsulta(selectedPatient.consultaId);
+          else setSelectedPatient(null);
+        }}
+      />,
     );
   }
 
   if (editingServicio) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <ServiceRequestScreen
-            servicio={editingServicio}
-            token={signedInUser?.token ?? ''}
-            onBack={() => setEditingServicio(null)}
-            onCreated={() => {
-              setEditingServicio(null);
-              setServicioRefreshKey((key) => key + 1);
-              setActiveTab('care');
-              showLocalizedAlert(language, 'Servicio actualizado', 'Los cambios ya están disponibles en Mis cuidados.');
-            }}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <ServiceRequestScreen
+        servicio={editingServicio}
+        token={signedInUser?.token ?? ''}
+        onBack={() => setEditingServicio(null)}
+        onCreated={() => {
+          setEditingServicio(null);
+          setServicioRefreshKey((key) => key + 1);
+          setActiveTab('care');
+          showLocalizedAlert(language, 'Servicio actualizado', 'Los cambios ya están disponibles en Mis cuidados.');
+        }}
+      />,
     );
   }
 
   if (serviceRequestCaregiver) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <ServiceRequestScreen
-            caregiver={serviceRequestCaregiver}
-            token={signedInUser?.token ?? ''}
-            onBack={() => setServiceRequestCaregiver(null)}
-            onCreated={() => {
-              setServiceRequestCaregiver(null);
-              setSelectedCaregiver(null);
-              setServicioRefreshKey((key) => key + 1);
-              setActiveTab('care');
-              showLocalizedAlert(language, 'Solicitud enviada', 'El cuidador verá el servicio en su apartado de Servicios.');
-            }}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <ServiceRequestScreen
+        caregiver={serviceRequestCaregiver}
+        token={signedInUser?.token ?? ''}
+        onBack={() => setServiceRequestCaregiver(null)}
+        onCreated={() => {
+          setServiceRequestCaregiver(null);
+          setSelectedCaregiver(null);
+          setServicioRefreshKey((key) => key + 1);
+          setActiveTab('care');
+          showLocalizedAlert(language, 'Solicitud enviada', 'El cuidador verá el servicio en su apartado de Servicios.');
+        }}
+      />,
     );
   }
 
   if (selectedCaregiver) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-          <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-          <CaregiverProfileScreen
-            caregiver={selectedCaregiver}
-            onBack={() => setSelectedCaregiver(null)}
-            onRequestCare={handleRequestCare}
-            onMessage={handleContactCaregiver}
-            messageLoading={chatLoading}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+    return renderAppScreen(
+      <CaregiverProfileScreen
+        caregiver={selectedCaregiver}
+        onBack={() => setSelectedCaregiver(null)}
+        onRequestCare={handleRequestCare}
+        onMessage={handleContactCaregiver}
+        messageLoading={chatLoading}
+      />,
     );
   }
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView edges={['top', 'bottom']} style={{ backgroundColor: colors.canvas, flex: 1 }}>
-        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
+    <AppScreen
+      navigationBarStyle={themeMode === 'dark' ? 'dark' : 'light'}
+      statusBarStyle={themeMode === 'dark' ? 'light' : 'dark'}
+    >
+      <View style={{ flex: 1 }}>
         {signedInUser?.role === 'caregiver' ? (
           <CaregiverWorkspaceScreen
             tab={getCaregiverTab(activeTab)}
@@ -556,15 +562,17 @@ function AppContent() {
           />
         )}
         <BottomTabBar role={signedInUser?.role} activeTab={activeTab} onSelectTab={setActiveTab} />
-      </SafeAreaView>
-    </SafeAreaProvider>
+      </View>
+    </AppScreen>
   );
 }
 
 export default function App() {
   return (
-    <AppSettingsProvider>
-      <AppContent />
-    </AppSettingsProvider>
+    <SafeAreaProvider>
+      <AppSettingsProvider>
+        <AppContent />
+      </AppSettingsProvider>
+    </SafeAreaProvider>
   );
 }
