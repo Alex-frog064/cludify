@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Animated, Pressable, useWindowDimensions, View , StyleSheet} from 'react-native';
+import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { CalendarDays, House, MessageCircle, Search, UserRound } from 'lucide-react-native';
-import { secondaryColors as colors , createThemedStyles} from '../theme';
+import { secondaryColors as colors, createThemedStyles } from '../theme';
 import { AccountRole } from '../types';
 import { useLanguage } from '../context/AppSettingsContext';
 
@@ -25,16 +24,6 @@ const caregiverTabs: { key: TabKey; label: string; icon: TabIcon }[] = [
   { key: 'profile', label: 'Perfil', icon: UserRound },
 ];
 
-const activeWidths: Record<string, number> = {
-  Inicio: 88,
-  Buscar: 91,
-  Chats: 83,
-  Perfil: 83,
-  Panel: 88,
-  Solicitudes: 112,
-  Mensajes: 102,
-};
-
 type Props = {
   role?: AccountRole;
   activeTab: TabKey;
@@ -43,9 +32,6 @@ type Props = {
 
 export function BottomTabBar({ role = 'family', activeTab, onSelectTab }: Props) {
   const tabs = role === 'caregiver' ? caregiverTabs : familyTabs;
-  const barContentWidth = Math.max(0, useWindowDimensions().width - 40);
-  const inactiveWidth = Math.min(48, barContentWidth / tabs.length);
-  const activeWidthLimit = Math.max(inactiveWidth, barContentWidth - inactiveWidth * (tabs.length - 1));
 
   return (
     <View style={styles.bar}>
@@ -56,11 +42,7 @@ export function BottomTabBar({ role = 'family', activeTab, onSelectTab }: Props)
             key={tab.key}
             onPress={() => onSelectTab(tab.key)}
             selected={selected}
-            tab={{
-              ...tab,
-              activeWidth: Math.min(activeWidths[tab.label], activeWidthLimit),
-              inactiveWidth,
-            }}
+            tab={tab}
           />
         );
       })}
@@ -68,36 +50,15 @@ export function BottomTabBar({ role = 'family', activeTab, onSelectTab }: Props)
   );
 }
 
-type Tab = { key: TabKey; label: string; icon: TabIcon; activeWidth: number; inactiveWidth: number };
+type Tab = { key: TabKey; label: string; icon: TabIcon };
 
 function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: boolean; tab: Tab }) {
-  const [width] = useState(() => new Animated.Value(selected ? tab.activeWidth : tab.inactiveWidth));
-  const [labelOpacity] = useState(() => new Animated.Value(selected ? 1 : 0));
   const { t } = useLanguage();
   const Icon = tab.icon;
   const translatedLabel = t(tab.label);
 
-  useEffect(() => {
-    const animation = Animated.parallel([
-      Animated.spring(width, {
-        toValue: selected ? tab.activeWidth : tab.inactiveWidth,
-        damping: 19,
-        stiffness: 210,
-        mass: 0.9,
-        useNativeDriver: false,
-      }),
-      Animated.timing(labelOpacity, {
-        toValue: selected ? 1 : 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [labelOpacity, selected, tab.activeWidth, tab.inactiveWidth, width]);
-
   return (
-    <Animated.View style={[styles.tabShell, { width }, selected && styles.activeTabShell]}>
+    <View style={styles.tabShell}>
       <Pressable
         accessibilityLabel={translatedLabel}
         accessibilityRole="button"
@@ -105,34 +66,47 @@ function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: 
         onPress={onPress}
         style={styles.tab}
       >
-        <Icon color={selected ? colors.white : colors.line} size={21} strokeWidth={2} />
-        {selected && tab.activeWidth >= 82 && (
-          <Animated.Text numberOfLines={1} style={[styles.label, { opacity: labelOpacity }]}>
-            {translatedLabel}
-          </Animated.Text>
-        )}
+        <View style={[styles.tabContent, selected && styles.activeTabContent]}>
+          <Icon color={selected ? colors.white : colors.muted} size={21} strokeWidth={2} />
+          {selected && (
+            <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.label}>
+              {translatedLabel}
+            </Text>
+          )}
+        </View>
       </Pressable>
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = createThemedStyles(() => StyleSheet.create({
   bar: {
     backgroundColor: colors.surface,
-    borderRadius: 32,
+    borderColor: colors.line,
+    borderRadius: 30,
+    borderWidth: 1,
     elevation: 8,
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 8,
+    height: 74,
+    marginBottom: 4,
     marginHorizontal: 12,
-    padding: 8,
+    padding: 6,
     shadowColor: colors.ink,
     shadowOffset: { height: 5, width: 0 },
     shadowOpacity: 0.12,
     shadowRadius: 12,
   },
-  tabShell: { alignItems: 'center', borderRadius: 25, height: 48, justifyContent: 'center' },
-  activeTabShell: { backgroundColor: colors.accent },
-  tab: { alignItems: 'center', flexDirection: 'row', height: '100%', justifyContent: 'center', width: '100%' },
-  label: { color: colors.white, fontSize: 11, fontWeight: '700', marginLeft: 6 },
+  tabShell: { alignItems: 'stretch', flex: 1, minWidth: 0 },
+  tab: { alignItems: 'center', flex: 1, justifyContent: 'center', minWidth: 0, width: '100%' },
+  tabContent: {
+    alignItems: 'center',
+    borderRadius: 22,
+    flex: 1,
+    justifyContent: 'center',
+    minWidth: 0,
+    paddingHorizontal: 2,
+    width: '100%',
+  },
+  activeTabContent: { backgroundColor: colors.teal },
+  label: { color: colors.white, fontSize: 10, fontWeight: '700', marginTop: 2, textAlign: 'center' },
 }));
