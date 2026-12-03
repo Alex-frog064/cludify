@@ -1,6 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
+import { ArrowRight } from 'lucide-react-native';
 import { LocalizedText as Text } from '../components/LocalizedText';
 import { ScreenTransition } from '../components/ScreenTransition';
 import { AppScreen } from '../components/AppScreen';
@@ -42,7 +43,7 @@ export function WelcomeScreen({ onBegin }: Props) {
         background={(
           <Image
             accessible={false}
-            resizeMode="cover"
+            contentFit="cover"
             source={require('../IMG/image.png')}
             style={StyleSheet.absoluteFill}
           />
@@ -79,7 +80,7 @@ export function WelcomeScreen({ onBegin }: Props) {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
             >
               <Text style={styles.primaryButtonText}>Comenzar</Text>
-              <Ionicons color={colors.white} name="arrow-forward" size={19} />
+              <ArrowRight color={colors.white} size={19} />
             </Pressable>
           </ScrollView>
         </Animated.View>

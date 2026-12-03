@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, Pressable, View, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { ActivityIndicator, Animated, Pressable, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text } from './LocalizedText';
 import { Camera } from 'lucide-react-native';
 import { secondaryColors , createThemedStyles} from '../theme';
@@ -121,7 +122,7 @@ export function EditableProfileAvatar({ uri, name, size, onChange, onBusyChange,
       >
         {uri ? (
           <Image
-            resizeMode="cover"
+            contentFit="cover"
             source={{ uri }}
             style={{ borderRadius: (size - 8) / 2, height: size - 8, width: size - 8 }}
           />

@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import {
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppSettingsProvider, useAppSettings } from './src/context/AppSettingsContext';
 import { showLocalizedAlert } from './src/utils/localizedAlert';
@@ -18,12 +30,17 @@ import { createCuidador, createUbicacionTiempoReal, getAbuelos, getCuidadores, g
 import { Caregiver, Servicio, UserAccount } from './src/types';
 import { colors } from './src/theme';
 import { AppScreen } from './src/components/AppScreen';
+import { OfflineBanner } from './src/components/OfflineBanner';
 import type { ReactNode } from 'react';
 
 type AuthMode = 'login' | 'signup';
 type SignOutOptions = { deactivateAvailability?: boolean };
 
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
+
+if (Platform.OS !== 'web') {
+  void SplashScreen.preventAutoHideAsync();
+}
 
 type SelectedPatient = {
   abueloId: number;
@@ -42,7 +59,7 @@ function getFamilyTab(tab: TabKey): FamilyTabKey {
 }
 
 function AppContent() {
-  const { ready, themeMode, language } = useAppSettings();
+  const { ready, resolvedThemeMode, language } = useAppSettings();
   const [activeTab, setActiveTab] = useState<TabKey>('explore');
   const [selectedCaregiver, setSelectedCaregiver] = useState<Caregiver | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<SelectedPatient | null>(null);
@@ -69,10 +86,11 @@ function AppContent() {
 
   const renderAppScreen = (children: ReactNode) => (
     <AppScreen
-      navigationBarStyle={themeMode === 'dark' ? 'dark' : 'light'}
-      statusBarStyle={themeMode === 'dark' ? 'light' : 'dark'}
+      navigationBarStyle={resolvedThemeMode === 'dark' ? 'dark' : 'light'}
+      statusBarStyle={resolvedThemeMode === 'dark' ? 'light' : 'dark'}
     >
-      {children}
+      <View style={{ flex: 1 }}>{children}</View>
+      <OfflineBanner />
     </AppScreen>
   );
 
@@ -488,8 +506,8 @@ function AppContent() {
 
   return (
     <AppScreen
-      navigationBarStyle={themeMode === 'dark' ? 'dark' : 'light'}
-      statusBarStyle={themeMode === 'dark' ? 'light' : 'dark'}
+      navigationBarStyle={resolvedThemeMode === 'dark' ? 'dark' : 'light'}
+      statusBarStyle={resolvedThemeMode === 'dark' ? 'light' : 'dark'}
     >
       <View style={{ flex: 1 }}>
         {signedInUser?.role === 'caregiver' ? (
@@ -568,6 +586,24 @@ function AppContent() {
 }
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+  });
+
+  useEffect(() => {
+    if ((fontsLoaded || fontError) && Platform.OS !== 'web') {
+      void SplashScreen.hideAsync();
+    }
+  }, [fontError, fontsLoaded]);
+
+  if (fontError) throw fontError;
+  if (!fontsLoaded) return null;
+
   return (
     <SafeAreaProvider>
       <AppSettingsProvider>

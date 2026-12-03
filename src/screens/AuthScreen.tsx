@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { colors as themeColors, createThemedStyles } from '../theme';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, useWindowDimensions, View, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { ActivityIndicator, Modal, Pressable, ScrollView, useWindowDimensions, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
+import { AppButton } from '../components/AppButton';
+import { FormField } from '../components/FormField';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { z } from 'zod';
 import { ScreenTransition } from '../components/ScreenTransition';
 import { AppScreen } from '../components/AppScreen';
 import { getCuidadores, loginUser, recuperarPassword, registerUser, restablecerPassword } from '../api/auth';
@@ -18,6 +23,45 @@ const RFC_MIN_LENGTH = 12;
 const RFC_MAX_LENGTH = 13;
 const PASSWORD_MAX_LENGTH = 72;
 const EMAIL_MAX_LENGTH = 254;
+const authFormSchema = z.object({
+  isSignup: z.boolean(),
+  isCaregiverSignup: z.boolean(),
+  name: z.string(),
+  email: z.string(),
+  phone: z.string(),
+  password: z.string(),
+  professionalTitle: z.string(),
+  serviceLocation: z.string(),
+  identificationNumber: z.string(),
+  rfc: z.string(),
+}).superRefine((values, context) => {
+  const email = values.email.trim().toLowerCase();
+  const password = values.password.trim();
+  const issue = (path: string, message: string) => context.addIssue({ code: 'custom', path: [path], message });
+
+  if (!email || email.length > EMAIL_MAX_LENGTH || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    issue('email', !email || !email.includes('@') || !email.includes('.')
+      ? 'Escribe un correo electrónico válido.'
+      : email.length > EMAIL_MAX_LENGTH
+        ? `El correo no puede exceder ${EMAIL_MAX_LENGTH} caracteres.`
+        : 'Escribe un correo electrónico válido.');
+  }
+  if (password.length < 8) issue('password', 'La contraseña debe tener al menos 8 caracteres.');
+  else if (password.length > PASSWORD_MAX_LENGTH) issue('password', `La contraseña no puede exceder ${PASSWORD_MAX_LENGTH} caracteres.`);
+
+  if (!values.isSignup) return;
+  if (!values.name.trim()) issue('name', 'Ingresa tu nombre completo.');
+  if (!/^\d{10}$/.test(values.phone)) issue('phone', `El teléfono debe tener exactamente ${PHONE_MAX_LENGTH} dígitos.`);
+  if (!values.isCaregiverSignup) return;
+  if (!values.professionalTitle.trim()) issue('professionalTitle', 'Escribe tu título profesional.');
+  if (!values.serviceLocation.trim()) issue('serviceLocation', 'Escribe la zona donde ofreces cuidados.');
+  if (!/^\d{7,8}$/.test(values.identificationNumber)) {
+    issue('identificationNumber', `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`);
+  }
+  if (!/^[a-zA-Z0-9]{12,13}$/.test(values.rfc)) {
+    issue('rfc', `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres alfanuméricos.`);
+  }
+});
 const authColors = {
   get primary() { return themeColors.teal; },
   get secondary() { return themeColors.secondary; },
@@ -101,14 +145,14 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
     }
 
     if (field === 'password') {
-      const trimmed = value.slice(0, PASSWORD_MAX_LENGTH);
+      const trimmed = value;
       setPassword(trimmed);
       setPasswordError(
         trimmed.length === 0
           ? 'La contraseña es obligatoria.'
           : trimmed.length < 8
             ? 'La contraseña debe tener al menos 8 caracteres.'
-            : trimmed.length >= PASSWORD_MAX_LENGTH
+            : trimmed.length > PASSWORD_MAX_LENGTH
               ? `La contraseña no puede exceder ${PASSWORD_MAX_LENGTH} caracteres.`
               : '',
       );
@@ -200,69 +244,60 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   };
 
   const submit = async () => {
-    const invalidName = isSignup && !name.trim();
-    const invalidPhone = isSignup && phone.length !== PHONE_MAX_LENGTH;
-    const trimmedEmail = email.trim().toLowerCase();
-    const invalidEmail = !trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.') || trimmedEmail.length > EMAIL_MAX_LENGTH;
-    const invalidPassword = password.length < 8 || password.length > PASSWORD_MAX_LENGTH;
-    const missingProfessionalTitle = isCaregiverSignup && !professionalTitle.trim();
-    const missingServiceLocation = isCaregiverSignup && !serviceLocation.trim();
-    const missingLicense = isCaregiverSignup && identificationNumber.trim().length < LICENSE_MIN_LENGTH;
-    const missingRfc = isCaregiverSignup && rfc.trim().length < RFC_MIN_LENGTH;
-
     setError('');
-    if (invalidName) {
-      setNameError('Ingresa tu nombre completo.');
+    setNameError('');
+    setPhoneError('');
+    setPasswordError('');
+    setIdentificationNumberError('');
+    setRfcError('');
+    const validation = authFormSchema.safeParse({
+      isSignup,
+      isCaregiverSignup,
+      name,
+      email,
+      phone,
+      password,
+      professionalTitle,
+      serviceLocation,
+      identificationNumber,
+      rfc,
+    });
+    if (!validation.success) {
+      let formError = '';
+      validation.error.issues.forEach(({ path, message }) => {
+        switch (path[0]) {
+          case 'name':
+            setNameError(message);
+            break;
+          case 'phone':
+            setPhoneError(message);
+            break;
+          case 'password':
+            setPasswordError(message);
+            break;
+          case 'identificationNumber':
+            setIdentificationNumberError(
+              identificationNumber.trim()
+                ? message
+                : 'La cédula profesional es obligatoria.',
+            );
+            break;
+          case 'rfc':
+            setRfcError(rfc.trim() ? message : 'El RFC es obligatorio.');
+            break;
+          default:
+            formError ||= message;
+        }
+      });
+      if (formError) setError(formError);
+      return;
     }
-    if (invalidPhone) {
-      setPhoneError(`El teléfono debe tener exactamente ${PHONE_MAX_LENGTH} dígitos.`);
-    }
-    if (invalidPassword) {
-      setPasswordError('La contraseña debe tener al menos 8 caracteres.');
-    }
-    if (missingLicense) {
-      setIdentificationNumberError(
-        identificationNumber.trim().length === 0
-          ? 'La cédula profesional es obligatoria.'
-          : `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`
-      );
-    }
-    if (missingRfc) {
-      setRfcError(
-        rfc.trim().length === 0
-          ? 'El RFC es obligatorio.'
-          : `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres.`
-      );
-    }
-
-    if (invalidEmail) {
-      setError(
-        !trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')
-          ? 'Escribe un correo electrónico válido.'
-          : `El correo no puede exceder ${EMAIL_MAX_LENGTH} caracteres.`
-      );
-    } else if (missingProfessionalTitle) {
-      setError('Escribe tu título profesional.');
-    } else if (missingServiceLocation) {
-      setError('Escribe la zona donde ofreces cuidados.');
-    }
-
-    if (
-      invalidName
-      || invalidPhone
-      || invalidEmail
-      || invalidPassword
-      || missingProfessionalTitle
-      || missingServiceLocation
-      || missingLicense
-      || missingRfc
-    ) return;
 
     setLoading(true);
-    const correo = trimmedEmail;
+    const correo = validation.data.email.trim().toLowerCase();
     const payloadBase = {
       correo,
-      password: password.trim(),
+      password: validation.data.password.trim(),
     };
 
     try {
@@ -388,7 +423,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
         background={(
           <Image
             accessible={false}
-            resizeMode="cover"
+            contentFit="cover"
             source={require('../IMG/login.png')}
             style={StyleSheet.absoluteFill}
           />
@@ -594,20 +629,14 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
                   {recoveryMessage}
                 </Text>
               )}
-              {!!error && (
-                <Text accessibilityRole="alert" style={[styles.error, !isSignup && styles.loginText]}>
-                  {error}
-                </Text>
-              )}
-              <Pressable accessibilityRole="button" disabled={loading} onPress={submit} style={[styles.primaryButton, loading && styles.primaryButtonDisabled]}>
-                {loading ? (
-                  <ActivityIndicator color={authColors.white} />
-                ) : (
-                  <Text style={styles.primaryText}>
-                    {isCaregiverSignup ? 'Continuar con mi perfil' : isSignup ? 'Crear cuenta' : 'Iniciar sesión'}
-                  </Text>
-                )}
-              </Pressable>
+              {!!error && <Text accessibilityRole="alert" style={[styles.error, !isSignup && styles.loginText]}>{error}</Text>}
+              <AppButton
+                label={isCaregiverSignup ? 'Continuar con mi perfil' : isSignup ? 'Crear cuenta' : 'Iniciar sesión'}
+                loading={loading}
+                onPress={submit}
+                style={styles.primaryButton}
+                labelStyle={styles.primaryText}
+              />
               <View style={styles.switchLine}>
                 <Text style={[styles.switchText, !isSignup && styles.loginText]}>
                   {isSignup ? '¿Ya tienes una cuenta?' : '¿Aún no tienes cuenta?'}
@@ -620,6 +649,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
               </View>
             </View>
         </ScrollView>
+        <OfflineBanner />
       </AppScreen>
 
       <Modal animationType="fade" transparent visible={showRecoveryModal} onRequestClose={() => setShowRecoveryModal(false)}>
@@ -711,26 +741,15 @@ function Input({ label, error, lightLabel = false, ...inputProps }: InputProps) 
   const [focused, setFocused] = useState(false);
 
   return (
-    <View style={styles.inputGroup}>
-      <Text style={[styles.label, lightLabel && styles.loginText]}>{label}</Text>
-      <TextInput
-        autoCapitalize={inputProps.autoCapitalize}
-        keyboardType={inputProps.keyboardType}
-        onBlur={() => setFocused(false)}
-        onChangeText={inputProps.onChangeText}
-        onFocus={() => setFocused(true)}
-        placeholder={inputProps.placeholder}
-        placeholderTextColor={authColors.neutral}
-        secureTextEntry={inputProps.secureTextEntry}
-        style={[styles.input, focused && styles.inputFocused]}
-        value={inputProps.value}
-      />
-      {!!error && (
-        <Text accessibilityRole="alert" style={[styles.fieldError, lightLabel && styles.loginText]}>
-          {error}
-        </Text>
-      )}
-    </View>
+    <FormField
+      {...inputProps}
+      error={error}
+      label={label}
+      lightLabel={lightLabel}
+      onBlur={() => setFocused(false)}
+      onFocus={() => setFocused(true)}
+      inputStyle={[styles.input, focused && styles.inputFocused]}
+    />
   );
 }
 

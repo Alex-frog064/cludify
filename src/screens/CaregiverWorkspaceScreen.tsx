@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import * as ImagePicker from 'expo-image-picker';
+import { Image } from 'expo-image';
+import { z } from 'zod';
 import { Bell, CalendarDays, ChevronRight, Clock3, LogOut, MapPin, ShieldCheck, Trash2, UserRound } from 'lucide-react-native';
-import { ActivityIndicator,  Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, type ScrollViewInstance, StyleSheet } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, type ScrollViewInstance, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
+import { AppButton } from '../components/AppButton';
 import { CaregiverTabKey, TabKey } from '../components/BottomTabBar';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { ConsultasChat } from '../components/ConsultasChat';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
+import { FormField } from '../components/FormField';
+import { FormNotice } from '../components/FormNotice';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { showLocalizedAlert } from '../utils/localizedAlert';
@@ -15,6 +20,16 @@ import { profilePalette, secondaryColors as colors , createThemedStyles} from '.
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { mapServicio, matchesServicioFilter, matchesServicioSearch, servicioFilters, ServicioFilter } from '../utils/servicio';
 import { Coordinates, Servicio, UserAccount } from '../types';
+
+const caregiverProfileEditSchema = z.object({
+  name: z.string().trim().min(1, 'Ingresa tu nombre completo.'),
+  phone: z.string().regex(/^\d{10}$/, 'El teléfono debe tener exactamente 10 dígitos.'),
+  professionalTitle: z.string().trim().min(1, 'Ingresa tu título profesional.'),
+  identificationNumber: z.string().regex(/^\d{7,8}$/, 'La cédula debe tener entre 7 y 8 dígitos.'),
+  rfc: z.string().regex(/^[A-Za-z0-9]{12,13}$/, 'El RFC debe tener entre 12 y 13 caracteres alfanuméricos.'),
+  yearsExperience: z.string().regex(/^\d+$/, 'Ingresa años de experiencia válidos.'),
+  hourlyRate: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Ingresa una tarifa válida.').refine((value) => Number(value) > 0, 'La tarifa debe ser mayor que cero.'),
+});
 
 type Props = {
   tab: CaregiverTabKey;
@@ -305,6 +320,11 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       return;
     }
     if (!user.caregiverProfile) return;
+    const validation = caregiverProfileEditSchema.safeParse(profileDraft);
+    if (!validation.success) {
+      setProfileError(validation.error.issues[0]?.message ?? 'Revisa los datos de tu perfil.');
+      return;
+    }
     profileSavingInProgress.current = true;
     setProfileSaving(true); setProfileError('');
     try {
@@ -1056,7 +1076,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                 {verificationImagePicking === 'ine'
                   ? <ActivityIndicator color={profilePalette.primary} size="small" />
                   : ineUri
-                    ? <Image resizeMode="contain" source={{ uri: ineUri }} style={styles.verificationPreview} />
+                    ? <Image contentFit="contain" source={{ uri: ineUri }} style={styles.verificationPreview} />
                     : <Text style={styles.verificationPickText}>Seleccionar INE</Text>}
               </Pressable>
               <Pressable
@@ -1068,7 +1088,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                 {verificationImagePicking === 'selfie'
                   ? <ActivityIndicator color={profilePalette.primary} size="small" />
                   : selfieUri
-                    ? <Image resizeMode="contain" source={{ uri: selfieUri }} style={styles.verificationPreview} />
+                    ? <Image contentFit="contain" source={{ uri: selfieUri }} style={styles.verificationPreview} />
                     : <Text style={styles.verificationPickText}>Seleccionar selfie</Text>}
               </Pressable>
             </View>
@@ -1150,18 +1170,103 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                   <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
                   <Text style={styles.profileModalTitle}>Editar información</Text>
                   <Text style={styles.profileModalSubtitle}>Actualiza los datos que ven las familias en tu perfil.</Text>
-                      <TextInput editable={!profileSaving} style={styles.locationInput} placeholder="Nombre" value={profileDraft.name} onChangeText={(v) => setProfileDraft((d) => ({ ...d, name: v }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Teléfono" value={profileDraft.phone} onChangeText={(v) => setProfileDraft((d) => ({ ...d, phone: v }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Título profesional" value={profileDraft.professionalTitle} onChangeText={(v) => setProfileDraft((d) => ({ ...d, professionalTitle: v }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Cédula" value={profileDraft.identificationNumber} onChangeText={(v) => setProfileDraft((d) => ({ ...d, identificationNumber: v }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="RFC" value={profileDraft.rfc} onChangeText={(v) => setProfileDraft((d) => ({ ...d, rfc: v }))} autoCapitalize="characters" />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Descripción" value={profileDraft.description} onChangeText={(v) => setProfileDraft((d) => ({ ...d, description: v }))} multiline />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Años experiencia" keyboardType="numeric" value={profileDraft.yearsExperience} onChangeText={(v) => setProfileDraft((d) => ({ ...d, yearsExperience: v.replace(/\D/g, '') }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Tarifa hora" keyboardType="numeric" value={profileDraft.hourlyRate} onChangeText={(v) => setProfileDraft((d) => ({ ...d, hourlyRate: v.replace(/[^\d.]/g, '') }))} />
-                      <TextInput editable={!profileSaving} style={[styles.locationInput, { marginTop: 8 }]} placeholder="Especialidades (coma)" value={profileDraft.specialties} onChangeText={(v) => setProfileDraft((d) => ({ ...d, specialties: v }))} />
-                  {profileError ? <Text style={styles.locationError}>{profileError}</Text> : null}
-                  <Pressable disabled={profileSaving} onPress={() => void saveCaregiverProfile()} style={styles.saveLocationButton}><Text style={styles.saveLocationText}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</Text></Pressable>
-                  <Pressable disabled={profileSaving} onPress={() => setProfileConfirmation('discardProfile')} style={styles.signOutButton}><Text style={styles.signOutText}>Cancelar</Text></Pressable>
+                  <FormField
+                    editable={!profileSaving}
+                    label="Nombre completo"
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, name: value }))}
+                    placeholder="Nombre"
+                    value={profileDraft.name}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    keyboardType="phone-pad"
+                    label="Teléfono"
+                    maxLength={10}
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, phone: value }))}
+                    placeholder="10 dígitos"
+                    value={profileDraft.phone}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    label="Título profesional"
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, professionalTitle: value }))}
+                    placeholder="Título profesional"
+                    value={profileDraft.professionalTitle}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    keyboardType="number-pad"
+                    label="Cédula profesional"
+                    maxLength={8}
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, identificationNumber: value }))}
+                    placeholder="Cédula"
+                    value={profileDraft.identificationNumber}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    autoCapitalize="characters"
+                    editable={!profileSaving}
+                    label="RFC"
+                    maxLength={13}
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, rfc: value }))}
+                    placeholder="RFC"
+                    value={profileDraft.rfc}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    label="Descripción"
+                    multiline
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, description: value }))}
+                    placeholder="Descripción"
+                    value={profileDraft.description}
+                    inputStyle={[styles.locationInput, styles.profileDescriptionInput]}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    keyboardType="number-pad"
+                    label="Años de experiencia"
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, yearsExperience: value.replace(/\D/g, '') }))}
+                    placeholder="Años de experiencia"
+                    value={profileDraft.yearsExperience}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    keyboardType="decimal-pad"
+                    label="Tarifa por hora"
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, hourlyRate: value.replace(/[^\d.]/g, '') }))}
+                    placeholder="Tarifa por hora"
+                    value={profileDraft.hourlyRate}
+                    inputStyle={styles.locationInput}
+                  />
+                  <FormField
+                    editable={!profileSaving}
+                    label="Especialidades"
+                    onChangeText={(value) => setProfileDraft((draft) => ({ ...draft, specialties: value }))}
+                    placeholder="Especialidades, separadas por coma"
+                    value={profileDraft.specialties}
+                    inputStyle={styles.locationInput}
+                  />
+                  {profileError ? <FormNotice message={profileError} /> : null}
+                  <AppButton
+                    label="Guardar cambios"
+                    loading={profileSaving}
+                    onPress={() => void saveCaregiverProfile()}
+                    style={styles.saveLocationButton}
+                    labelStyle={styles.saveLocationText}
+                  />
+                  <AppButton
+                    disabled={profileSaving}
+                    label="Cancelar"
+                    onPress={() => setProfileConfirmation('discardProfile')}
+                    variant="secondary"
+                    style={styles.signOutButton}
+                    labelStyle={styles.signOutText}
+                  />
                   </ScrollView>
                 </View>
               </View>
@@ -1410,7 +1515,7 @@ const caregiverProfileColors = {
 const styles = createThemedStyles(() => StyleSheet.create({
   screen: { backgroundColor: colors.canvas, flex: 1 },
   contentScroll: { flex: 1 },
-  page: { paddingHorizontal: 19, paddingTop: 24, paddingBottom: 48 },
+  page: { alignSelf: 'center', maxWidth: 780, paddingHorizontal: 19, paddingTop: 24, paddingBottom: 48, width: '100%' },
   profilePage: { backgroundColor: profilePalette.canvas, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 120 },
   profileScreenHeader: { marginBottom: 14 },
   profileScreenTitle: { color: caregiverProfileColors.ink, fontSize: 24, fontWeight: '800' },
@@ -1521,6 +1626,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
   sectionTitle: { color: profilePalette.ink, fontSize: 13, fontWeight: '700' },
   locationHint: { color: profilePalette.secondary, fontSize: 10, marginTop: 3 },
   locationInput: { backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 10, borderWidth: 1, color: profilePalette.ink, fontSize: 12, minHeight: 43, paddingHorizontal: 11, paddingVertical: 10 },
+  profileDescriptionInput: { minHeight: 96, textAlignVertical: 'top' },
   useLocationButton: { alignSelf: 'flex-start', backgroundColor: profilePalette.light, borderRadius: 10, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8 },
   useLocationText: { color: profilePalette.primary, fontSize: 10, fontWeight: '700' },
   mapPreview: { borderRadius: 12, height: 190, marginTop: 10, overflow: 'hidden' },

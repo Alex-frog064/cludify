@@ -259,7 +259,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 const styles = createThemedStyles(() => StyleSheet.create({
   screen: { backgroundColor: colors.canvas, flex: 1 },
   contentScroll: { flex: 1 },
-  content: { paddingBottom: 24 },
+  content: { alignSelf: 'center', maxWidth: 760, paddingBottom: 24, width: '100%' },
   hero: { alignItems: 'center', backgroundColor: colors.tealPale, paddingBottom: 22, paddingTop: 50 },
   backButton: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 20, height: 38, justifyContent: 'center', left: 18, position: 'absolute', top: 12, width: 38 },
   backText: { color: colors.ink, fontSize: 30, lineHeight: 33, marginTop: -4 },

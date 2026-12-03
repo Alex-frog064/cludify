@@ -1,8 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -31,7 +29,10 @@ import {
 import { updateUsuario } from '../api/auth';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
-import { LocalizedText as Text, LocalizedTextInput } from '../components/LocalizedText';
+import { ProfileImage } from '../components/ProfileImage';
+import { LocalizedText as Text } from '../components/LocalizedText';
+import { AppButton } from '../components/AppButton';
+import { FormField } from '../components/FormField';
 import { useAppSettings, type AppLanguage } from '../context/AppSettingsContext';
 import { translateText } from '../i18n';
 import { colors, createThemedStyles } from '../theme';
@@ -74,7 +75,7 @@ export function ProfileScreen({
   onOpenAppointments,
   embedded = false,
 }: Props) {
-  const { themeMode, language, notifications, updateSettings, setLanguage, persistenceError } = useAppSettings();
+  const { themeMode, resolvedThemeMode, language, notifications, updateSettings, setLanguage, persistenceError } = useAppSettings();
   const [page, setPage] = useState<SettingsPage | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -89,7 +90,7 @@ export function ProfileScreen({
     ? `${recipientNames.join(' & ')}${recipients.length > 2 ? ` +${recipients.length - 2}` : ''}`
     : '';
   const roleLabel = user.role === 'caregiver' ? 'Cuidador' : 'Familiar';
-  const AppearanceIcon = themeMode === 'dark' ? Sun : Moon;
+  const AppearanceIcon = resolvedThemeMode === 'dark' ? Sun : Moon;
 
   const closeSettings = () => {
     setPage(null);
@@ -188,10 +189,10 @@ export function ProfileScreen({
             uri={user.profilePhotoUri}
           />
         ) : user.profilePhotoUri ? (
-          <Image
-            accessibilityLabel={translateText('Foto de perfil', language)}
-            resizeMode="cover"
-            source={{ uri: user.profilePhotoUri }}
+          <ProfileImage
+            fallbackText={user.name}
+            label={translateText('Foto de perfil', language)}
+            uri={user.profilePhotoUri}
             style={styles.avatar}
           />
         ) : (
@@ -262,21 +263,37 @@ export function ProfileScreen({
 
       <Text style={styles.sectionTitle}>Configuración</Text>
       <View style={styles.groupCard}>
-        <View style={styles.switchRow}>
+        <View style={styles.appearanceHeader}>
           <View style={styles.leadingIcon}><AppearanceIcon color={colors.ink} size={19} strokeWidth={1.8} /></View>
           <View style={styles.rowCopy}>
             <Text style={styles.rowTitle}>Apariencia</Text>
-            <Text style={styles.rowSubtitle}>{themeMode === 'dark' ? 'Modo oscuro' : 'Modo claro'}</Text>
+            <Text style={styles.rowSubtitle}>
+              {themeMode === 'system'
+                ? 'Seguir el dispositivo'
+                : themeMode === 'dark' ? 'Modo oscuro' : 'Modo claro'}
+            </Text>
           </View>
-          <Switch
-            accessibilityLabel={translateText('Modo oscuro', language)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: themeMode === 'dark' }}
-            onValueChange={(enabled) => void updatePreference({ themeMode: enabled ? 'dark' : 'light' })}
-            trackColor={{ false: colors.line, true: colors.teal }}
-            thumbColor={colors.white}
-            value={themeMode === 'dark'}
-          />
+        </View>
+        <View accessibilityRole="radiogroup" style={styles.themeOptions}>
+          {([
+            ['system', 'Sistema'],
+            ['light', 'Claro'],
+            ['dark', 'Oscuro'],
+          ] as const).map(([mode, label]) => {
+            const selected = themeMode === mode;
+            return (
+              <Pressable
+                accessibilityLabel={translateText(label, language)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected, selected }}
+                key={mode}
+                onPress={() => void updatePreference({ themeMode: mode })}
+                style={[styles.themeOption, selected && styles.themeOptionSelected]}
+              >
+                <Text style={[styles.themeOptionText, selected && styles.themeOptionTextSelected]}>{label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
         <SettingsRow
           icon={<Bell color={colors.ink} size={19} strokeWidth={1.8} />}
@@ -400,28 +417,34 @@ export function ProfileScreen({
           <View style={styles.panelIcon}><ShieldCheck color={colors.teal} size={22} strokeWidth={1.8} /></View>
           <Text style={styles.panelTitle}>Seguridad y privacidad</Text>
           <Text style={styles.panelDescription}>Actualiza la contraseña de tu cuenta. Usa al menos 8 caracteres.</Text>
-          <LocalizedTextInput
+          <FormField
             autoCapitalize="none"
             autoComplete="new-password"
+            label="Nueva contraseña"
             onChangeText={setNewPassword}
             placeholder="Nueva contraseña"
             secureTextEntry
-            style={styles.input}
             value={newPassword}
+            inputStyle={styles.input}
           />
-          <LocalizedTextInput
+          <FormField
             autoCapitalize="none"
             autoComplete="new-password"
+            label="Confirmar contraseña"
             onChangeText={setConfirmPassword}
             placeholder="Confirmar contraseña"
             secureTextEntry
-            style={styles.input}
             value={confirmPassword}
+            inputStyle={styles.input}
           />
           {!!passwordError && <Text accessibilityRole="alert" style={styles.errorText}>{passwordError}</Text>}
-          <Pressable disabled={passwordSaving} onPress={() => void savePassword()} style={[styles.primaryButton, passwordSaving && styles.disabled]}>
-            {passwordSaving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryButtonText}>Guardar contraseña</Text>}
-          </Pressable>
+          <AppButton
+            label="Guardar contraseña"
+            loading={passwordSaving}
+            onPress={() => void savePassword()}
+            style={styles.primaryButton}
+            labelStyle={styles.primaryButtonText}
+          />
         </View>
       );
     }
@@ -705,7 +728,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
   backButton: { alignItems: 'center', height: 40, justifyContent: 'center', width: 40 },
   headerTitle: { color: colors.ink, flex: 1, fontSize: 18, fontWeight: '800', marginLeft: 8 },
   headerSpacer: { width: 24 },
-  content: { flexGrow: 1, paddingBottom: 104, paddingHorizontal: 18, paddingTop: 10 },
+  content: { alignSelf: 'center', flexGrow: 1, maxWidth: 680, paddingBottom: 104, paddingHorizontal: 18, paddingTop: 10, width: '100%' },
   userCard: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 18, borderWidth: 1, flexDirection: 'row', marginBottom: 15, padding: 15 },
   editProfileHeader: { alignItems: 'center', flexDirection: 'row', marginBottom: 4 },
   editProfileIdentity: { flex: 1, marginLeft: 14 },
@@ -727,7 +750,12 @@ const styles = createThemedStyles(() => StyleSheet.create({
   groupCard: { backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 16, borderWidth: 1, paddingHorizontal: 12 },
   settingsRow: { alignItems: 'center', borderBottomColor: colors.line, borderBottomWidth: 1, flexDirection: 'row', minHeight: 58, paddingVertical: 8 },
   settingsRowLast: { borderBottomWidth: 0 },
-  switchRow: { alignItems: 'center', borderBottomColor: colors.line, borderBottomWidth: 1, flexDirection: 'row', minHeight: 60 },
+  appearanceHeader: { alignItems: 'center', flexDirection: 'row', minHeight: 60, paddingTop: 6 },
+  themeOptions: { alignSelf: 'stretch', backgroundColor: colors.canvas, borderRadius: 13, flexDirection: 'row', gap: 4, marginBottom: 12, padding: 4 },
+  themeOption: { alignItems: 'center', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: 4 },
+  themeOptionSelected: { backgroundColor: colors.teal },
+  themeOptionText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  themeOptionTextSelected: { color: colors.white },
   leadingIcon: { alignItems: 'center', backgroundColor: colors.tealPale, borderRadius: 20, height: 38, justifyContent: 'center', marginRight: 11, width: 38 },
   rowCopy: { flex: 1, minWidth: 0 },
   rowTitle: { color: colors.ink, fontSize: 13, fontWeight: '700' },

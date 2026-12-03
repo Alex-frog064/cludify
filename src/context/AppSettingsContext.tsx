@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useColorScheme } from 'react-native';
 import { setThemeMode, type ThemeMode } from '../theme';
 import { translateText } from '../i18n';
 
@@ -12,10 +13,12 @@ export type NotificationPreferences = {
 };
 
 export type AppSettings = {
-  themeMode: ThemeMode;
+  themeMode: ThemePreference;
   language: AppLanguage;
   notifications: NotificationPreferences;
 };
+
+export type ThemePreference = ThemeMode | 'system';
 
 export type AppSettingsPatch = Omit<Partial<AppSettings>, 'notifications'> & {
   notifications?: Partial<NotificationPreferences>;
@@ -24,6 +27,7 @@ export type AppSettingsPatch = Omit<Partial<AppSettings>, 'notifications'> & {
 type AppSettingsContextValue = AppSettings & {
   ready: boolean;
   persistenceError: string;
+  resolvedThemeMode: ThemeMode;
   updateSettings: (patch: AppSettingsPatch) => Promise<void>;
   setLanguage: (language: AppLanguage) => Promise<void>;
   t: (value: string) => string;
@@ -31,15 +35,15 @@ type AppSettingsContextValue = AppSettings & {
 
 const STORAGE_KEY = 'cludify-app-settings-v1';
 const defaults: AppSettings = {
-  themeMode: 'light',
+  themeMode: 'system',
   language: 'es',
   notifications: { care: true, messages: true, updates: true },
 };
 
 const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
 
-function isThemeMode(value: unknown): value is ThemeMode {
-  return value === 'light' || value === 'dark';
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'light' || value === 'dark' || value === 'system';
 }
 
 function isLanguage(value: unknown): value is AppLanguage {
@@ -51,7 +55,7 @@ function normalizeSettings(value: unknown): AppSettings {
   const stored = value as Partial<AppSettings>;
   const notificationSettings = stored.notifications;
   return {
-    themeMode: isThemeMode(stored.themeMode) ? stored.themeMode : defaults.themeMode,
+    themeMode: isThemePreference(stored.themeMode) ? stored.themeMode : defaults.themeMode,
     language: isLanguage(stored.language) ? stored.language : defaults.language,
     notifications: {
       care: typeof notificationSettings?.care === 'boolean' ? notificationSettings.care : defaults.notifications.care,
@@ -62,11 +66,19 @@ function normalizeSettings(value: unknown): AppSettings {
 }
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
+  const systemColorScheme = useColorScheme();
   const [settings, setSettings] = useState(defaults);
   const [ready, setReady] = useState(false);
   const [persistenceError, setPersistenceError] = useState('');
   const settingsRef = useRef(settings);
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
+  const resolvedThemeMode = settings.themeMode === 'system'
+    ? systemColorScheme === 'dark' ? 'dark' : 'light'
+    : settings.themeMode;
+
+  useLayoutEffect(() => {
+    setThemeMode(resolvedThemeMode);
+  }, [resolvedThemeMode]);
 
   useEffect(() => {
     let active = true;
@@ -77,7 +89,6 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         settingsRef.current = next;
         setSettings(next);
-        setThemeMode(next.themeMode);
       } catch (error) {
         if (active) {
           setPersistenceError(error instanceof Error ? error.message : 'No se pudieron cargar las preferencias guardadas.');
@@ -100,7 +111,6 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     };
     settingsRef.current = next;
     setSettings(next);
-    setThemeMode(next.themeMode);
     setPersistenceError('');
 
     const write = writeQueue.current.then(() =>
@@ -123,12 +133,13 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     ...settings,
+    resolvedThemeMode,
     ready,
     persistenceError,
     updateSettings,
     setLanguage,
     t: (value: string) => translateText(value, settings.language),
-  }), [settings, ready, persistenceError, updateSettings, setLanguage]);
+  }), [settings, resolvedThemeMode, ready, persistenceError, updateSettings, setLanguage]);
 
   return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
 }

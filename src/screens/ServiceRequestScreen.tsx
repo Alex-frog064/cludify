@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
-import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, useWindowDimensions, View, StyleSheet } from 'react-native';
+import { Controller, useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { LocalizedText as Text } from '../components/LocalizedText';
+import { AppButton } from '../components/AppButton';
+import { FormField } from '../components/FormField';
+import { FormNotice } from '../components/FormNotice';
 import { createServicio, getAbuelos, updateServicio } from '../api/auth';
 import { colors , createThemedStyles} from '../theme';
 import type { Caregiver, Servicio } from '../types';
@@ -15,6 +21,24 @@ type Props = {
 };
 
 type Patient = { id: number; nombre: string };
+
+const serviceFormSchema = z.object({
+  nota: z.string().max(500, 'La nota no puede exceder 500 caracteres.'),
+  inicio: z.string().min(1, 'Ingresa la fecha y hora de inicio.').refine((value) => !Number.isNaN(Date.parse(value)), 'Usa el formato AAAA-MM-DDTHH:mm.'),
+  fin: z.string().min(1, 'Ingresa la fecha y hora de fin.').refine((value) => !Number.isNaN(Date.parse(value)), 'Usa el formato AAAA-MM-DDTHH:mm.'),
+  tarifaHora: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Ingresa una tarifa válida.').refine((value) => Number(value) > 0, 'La tarifa debe ser mayor que cero.'),
+  comision: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Ingresa un porcentaje válido.').refine((value) => Number(value) <= 100, 'La comisión no puede superar 100%.'),
+  estado: z.string().trim().min(1, 'El estado es obligatorio.'),
+  estadoPago: z.string().trim().min(1, 'El estado de pago es obligatorio.'),
+}).superRefine(({ inicio, fin }, context) => {
+  const start = Date.parse(inicio);
+  const end = Date.parse(fin);
+  if (!Number.isNaN(start) && !Number.isNaN(end) && end <= start) {
+    context.addIssue({ code: 'custom', message: 'La hora de fin debe ser posterior a la de inicio.', path: ['fin'] });
+  }
+});
+
+type ServiceFormValues = z.infer<typeof serviceFormSchema>;
 
 function localDateTime(offsetHours: number) {
   const date = new Date(Date.now() + offsetHours * 60 * 60 * 1000);
@@ -38,18 +62,32 @@ function toLocalInput(value?: string | null) {
 export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCreated }: Props) {
   const isEditing = !!servicio;
   const caregiverName = servicio?.cuidador_nombre ?? caregiver?.name ?? 'Cuidador';
+  const { width } = useWindowDimensions();
+  const compactFields = width < 390;
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedAbueloId, setSelectedAbueloId] = useState<number | null>(servicio?.abuelo_id ?? null);
-  const [nota, setNota] = useState(servicio?.nota ?? `Servicio de acompañamiento con ${caregiverName}`);
-  const [inicio, setInicio] = useState(() => toLocalInput(servicio?.inicio) || localDateTime(1));
-  const [fin, setFin] = useState(() => toLocalInput(servicio?.fin) || localDateTime(3));
-  const [tarifaHora, setTarifaHora] = useState(String(servicio?.tarifa_hora ?? caregiver?.hourlyRate ?? 0));
-  const [comision, setComision] = useState(String(servicio?.comision ?? 5));
-  const [estado, setEstado] = useState(servicio?.estado ?? 'activo');
-  const [estadoPago, setEstadoPago] = useState(servicio?.estado_pago ?? 'pendiente');
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const {
+    control,
+    handleSubmit,
+    formState: { isSubmitting },
+  } = useForm<ServiceFormValues>({
+    resolver: zodResolver(serviceFormSchema),
+    defaultValues: {
+      nota: servicio?.nota ?? `Servicio de acompañamiento con ${caregiverName}`,
+      inicio: toLocalInput(servicio?.inicio) || localDateTime(1),
+      fin: toLocalInput(servicio?.fin) || localDateTime(3),
+      tarifaHora: String(servicio?.tarifa_hora ?? caregiver?.hourlyRate ?? 0),
+      comision: String(servicio?.comision ?? 5),
+      estado: servicio?.estado ?? 'activo',
+      estadoPago: servicio?.estado_pago ?? 'pendiente',
+    },
+  });
+  const inicio = useWatch({ control, name: 'inicio' });
+  const fin = useWatch({ control, name: 'fin' });
+  const tarifaHora = useWatch({ control, name: 'tarifaHora' });
+  const estado = useWatch({ control, name: 'estado' });
 
   useEffect(() => {
     let active = true;
@@ -79,49 +117,51 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
     return (end - start) / (60 * 60 * 1000);
   }, [inicio, fin]);
 
-  const total = useMemo(() => Number(tarifaHora || 0) * hours, [tarifaHora, hours]);
+  const total = useMemo(() => {
+    const hourlyRate = Number(tarifaHora);
+    return Number.isFinite(hourlyRate) ? hourlyRate * hours : Number.NaN;
+  }, [tarifaHora, hours]);
 
-  const submit = async () => {
+  const submit = handleSubmit(async (values) => {
     const cuidadorId = Number(servicio?.cuidador_id ?? caregiver?.id);
-    if (!selectedAbueloId) { setError('Selecciona un paciente para el servicio.'); return; }
+    const patientId = selectedAbueloId;
+    if (patientId === null && !isEditing) { setError('Selecciona un paciente para el servicio.'); return; }
     if (!Number.isFinite(cuidadorId)) { setError('El cuidador elegido no tiene un identificador válido.'); return; }
-    if (hours <= 0) { setError('La hora de fin debe ser posterior a la de inicio.'); return; }
-    setSaving(true);
     setError('');
     try {
       if (isEditing && servicio) {
         const response = await updateServicio(servicio.id, {
-          nota: nota.trim() || `Servicio con ${caregiverName}`,
-          inicio: toIso(inicio),
-          fin: toIso(fin),
-          tarifa_hora: Number(tarifaHora || 0),
+          nota: values.nota.trim() || `Servicio con ${caregiverName}`,
+          inicio: toIso(values.inicio),
+          fin: toIso(values.fin),
+          tarifa_hora: Number(values.tarifaHora),
           total,
-          comision: Number(comision || 0),
-          estado,
-          estado_pago: estadoPago,
+          comision: Number(values.comision),
+          estado: values.estado,
+          estado_pago: values.estadoPago,
         }, token);
         onCreated(mapServicio(response));
-      } else {
+      } else if (patientId !== null) {
         const response = await createServicio({
-          abuelo_id: selectedAbueloId,
+          abuelo_id: patientId,
           cuidador_id: cuidadorId,
-          nota: nota.trim() || `Servicio con ${caregiverName}`,
-          inicio: toIso(inicio),
-          fin: toIso(fin),
-          tarifa_hora: Number(tarifaHora || 0),
+          nota: values.nota.trim() || `Servicio con ${caregiverName}`,
+          inicio: toIso(values.inicio),
+          fin: toIso(values.fin),
+          tarifa_hora: Number(values.tarifaHora),
           total,
-          comision: Number(comision || 0),
+          comision: Number(values.comision),
           estado: 'activo',
           estado_pago: 'pendiente',
         }, token);
         onCreated(mapServicio(response));
+      } else {
+        setError('Selecciona un paciente para el servicio.');
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : isEditing ? 'No se pudo actualizar el servicio.' : 'No se pudo enviar la solicitud.');
-    } finally {
-      setSaving(false);
     }
-  };
+  });
 
   return (
     <KeyboardAvoidingView
@@ -148,7 +188,10 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
               <Pressable
                 accessibilityRole="button"
                 key={patient.id}
-                onPress={() => setSelectedAbueloId(patient.id)}
+                onPress={() => {
+                  setSelectedAbueloId(patient.id);
+                  setError('');
+                }}
                 style={[styles.patientCard, selectedAbueloId === patient.id && styles.selectedPatientCard]}
               >
                 <View style={styles.patientAvatar}><Text style={styles.patientAvatarText}>{patient.nombre.charAt(0).toUpperCase()}</Text></View>
@@ -161,37 +204,125 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Detalles del servicio</Text>
-          <Text style={styles.label}>Nota</Text>
-          <TextInput multiline numberOfLines={3} onChangeText={setNota} style={styles.input} value={nota} />
-          <View style={styles.row}>
+          <Controller
+            control={control}
+            name="nota"
+            render={({ field, fieldState }) => (
+              <FormField
+                label="Nota"
+                multiline
+                numberOfLines={3}
+                onBlur={field.onBlur}
+                onChangeText={field.onChange}
+                value={field.value}
+                error={fieldState.error?.message}
+                inputStyle={[styles.input, styles.multilineInput]}
+              />
+            )}
+          />
+          <View style={[styles.row, compactFields && styles.rowCompact]}>
             <View style={styles.field}>
-              <Text style={styles.label}>Inicio</Text>
-              <TextInput onChangeText={setInicio} style={styles.input} value={inicio} />
+              <Controller
+                control={control}
+                name="inicio"
+                render={({ field, fieldState }) => (
+                  <FormField
+                    label="Inicio"
+                    onBlur={field.onBlur}
+                    onChangeText={field.onChange}
+                    value={field.value}
+                    error={fieldState.error?.message}
+                    inputStyle={styles.input}
+                  />
+                )}
+              />
             </View>
             <View style={styles.field}>
-              <Text style={styles.label}>Fin</Text>
-              <TextInput onChangeText={setFin} style={styles.input} value={fin} />
+              <Controller
+                control={control}
+                name="fin"
+                render={({ field, fieldState }) => (
+                  <FormField
+                    label="Fin"
+                    onBlur={field.onBlur}
+                    onChangeText={field.onChange}
+                    value={field.value}
+                    error={fieldState.error?.message}
+                    inputStyle={styles.input}
+                  />
+                )}
+              />
             </View>
           </View>
-          <View style={styles.row}>
+          <View style={[styles.row, compactFields && styles.rowCompact]}>
             <View style={styles.field}>
-              <Text style={styles.label}>Tarifa por hora</Text>
-              <TextInput keyboardType="numeric" onChangeText={setTarifaHora} style={styles.input} value={tarifaHora} />
+              <Controller
+                control={control}
+                name="tarifaHora"
+                render={({ field, fieldState }) => (
+                  <FormField
+                    keyboardType="decimal-pad"
+                    label="Tarifa por hora"
+                    onBlur={field.onBlur}
+                    onChangeText={field.onChange}
+                    value={field.value}
+                    error={fieldState.error?.message}
+                    inputStyle={styles.input}
+                  />
+                )}
+              />
             </View>
             <View style={styles.field}>
-              <Text style={styles.label}>Comisión</Text>
-              <TextInput keyboardType="numeric" onChangeText={setComision} style={styles.input} value={comision} />
+              <Controller
+                control={control}
+                name="comision"
+                render={({ field, fieldState }) => (
+                  <FormField
+                    keyboardType="decimal-pad"
+                    label="Comisión (%)"
+                    onBlur={field.onBlur}
+                    onChangeText={field.onChange}
+                    value={field.value}
+                    error={fieldState.error?.message}
+                    inputStyle={styles.input}
+                  />
+                )}
+              />
             </View>
           </View>
           {isEditing && (
-            <View style={styles.row}>
+            <View style={[styles.row, compactFields && styles.rowCompact]}>
               <View style={styles.field}>
-                <Text style={styles.label}>Estado</Text>
-                <TextInput onChangeText={setEstado} style={styles.input} value={estado} />
+                <Controller
+                  control={control}
+                  name="estado"
+                  render={({ field, fieldState }) => (
+                    <FormField
+                      label="Estado"
+                      onBlur={field.onBlur}
+                      onChangeText={field.onChange}
+                      value={field.value}
+                      error={fieldState.error?.message}
+                      inputStyle={styles.input}
+                    />
+                  )}
+                />
               </View>
               <View style={styles.field}>
-                <Text style={styles.label}>Pago</Text>
-                <TextInput onChangeText={setEstadoPago} style={styles.input} value={estadoPago} />
+                <Controller
+                  control={control}
+                  name="estadoPago"
+                  render={({ field, fieldState }) => (
+                    <FormField
+                      label="Pago"
+                      onBlur={field.onBlur}
+                      onChangeText={field.onChange}
+                      value={field.value}
+                      error={fieldState.error?.message}
+                      inputStyle={styles.input}
+                    />
+                  )}
+                />
               </View>
             </View>
           )}
@@ -212,17 +343,22 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
 
         <View style={styles.summary}>
           <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Horas</Text><Text style={styles.summaryValue}>{hours.toFixed(2)}</Text></View>
-          <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Total</Text><Text style={styles.summaryTotal}>${total.toFixed(2)}</Text></View>
+          <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Total</Text><Text style={styles.summaryTotal}>{Number.isFinite(total) ? `$${total.toFixed(2)}` : '—'}</Text></View>
           <View style={styles.summaryRow}><Text style={styles.summaryLabel}>Estado</Text><Text style={styles.summaryValue}>{isEditing ? estado : 'Pendiente de aceptación'}</Text></View>
         </View>
 
-        {!!error && <Text style={styles.error}>{error}</Text>}
+        {!!error && <FormNotice message={error} />}
       </ScrollView>
 
       <View style={styles.bottom}>
-        <Pressable disabled={saving || !selectedAbueloId} onPress={() => void submit()} style={[styles.submitButton, (saving || !selectedAbueloId) && styles.submitButtonDisabled]}>
-          <Text style={styles.submitText}>{saving ? 'Guardando...' : isEditing ? 'Guardar cambios' : 'Enviar solicitud'}</Text>
-        </Pressable>
+        <AppButton
+          disabled={loading}
+          label={isEditing ? 'Guardar cambios' : 'Enviar solicitud'}
+          loading={isSubmitting}
+          onPress={() => void submit()}
+          style={styles.submitButton}
+          labelStyle={styles.submitText}
+        />
       </View>
     </KeyboardAvoidingView>
   );
@@ -231,7 +367,7 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
 const styles = createThemedStyles(() => StyleSheet.create({
   screen: { backgroundColor: colors.canvas, flex: 1 },
   scrollView: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 52, paddingBottom: 24 },
+  content: { alignSelf: 'center', maxWidth: 760, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 24, width: '100%' },
   backButton: { backgroundColor: colors.surface, borderRadius: 20, height: 38, justifyContent: 'center', position: 'absolute', left: 18, top: 12, width: 38 },
   backText: { color: colors.ink, fontSize: 30, lineHeight: 34, marginLeft: 11, marginTop: -3 },
   eyebrow: { color: colors.tealDark, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
@@ -247,7 +383,9 @@ const styles = createThemedStyles(() => StyleSheet.create({
   patientId: { color: colors.muted, fontSize: 9 },
   label: { color: colors.muted, fontSize: 10, fontWeight: '700', marginBottom: 5, marginTop: 8 },
   input: { backgroundColor: colors.canvas, borderRadius: 10, color: colors.ink, fontSize: 11, paddingHorizontal: 11, paddingVertical: 10 },
+  multilineInput: { minHeight: 88, textAlignVertical: 'top' },
   row: { flexDirection: 'row', gap: 9 },
+  rowCompact: { flexDirection: 'column', gap: 0 },
   field: { flex: 1 },
   helper: { color: colors.muted, fontSize: 9, lineHeight: 13, marginTop: 7 },
   caregiverCard: { alignItems: 'center', backgroundColor: colors.canvas, borderRadius: 13, flexDirection: 'row', padding: 10 },
@@ -257,9 +395,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
   summaryLabel: { color: colors.muted, fontSize: 11 },
   summaryValue: { color: colors.ink, fontSize: 11, fontWeight: '700' },
   summaryTotal: { color: colors.tealDark, fontSize: 14, fontWeight: '800' },
-  error: { color: colors.tealDark, fontSize: 11, lineHeight: 16, marginTop: 14 },
   bottom: { backgroundColor: colors.surface, borderTopColor: colors.line, borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 10 },
-  submitButton: { alignItems: 'center', backgroundColor: colors.teal, borderRadius: 14, justifyContent: 'center', paddingVertical: 14 },
-  submitButtonDisabled: { opacity: 0.5 },
+  submitButton: { alignSelf: 'stretch', borderRadius: 14 },
   submitText: { color: colors.white, fontSize: 13, fontWeight: '800' },
 }));

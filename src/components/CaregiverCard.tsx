@@ -1,6 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
-import { Image, Pressable, View, StyleSheet } from 'react-native';
+import { BadgeCheck, ChevronRight } from 'lucide-react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text } from './LocalizedText';
+import { ProfileImage } from './ProfileImage';
 import { Caregiver } from '../types';
 import { secondaryColors as colors , createThemedStyles} from '../theme';
 
@@ -17,11 +18,11 @@ export function CaregiverCard({ caregiver, onPress, compact = false }: Props) {
       onPress={onPress}
       style={[styles.card, compact && styles.compactCard]}
     >
-      <Image resizeMode="cover" source={{ uri: caregiver.image }} style={styles.avatar} />
+      <ProfileImage fallbackText={caregiver.name} uri={caregiver.image} style={styles.avatar} />
       <View style={styles.info}>
         <View style={styles.nameLine}>
           <Text numberOfLines={1} style={styles.name}>{caregiver.name}</Text>
-          {caregiver.verified && <Ionicons color={colors.tealDark} name="checkmark-circle" size={15} />}
+          {caregiver.verified && <BadgeCheck color={colors.tealDark} size={15} />}
         </View>
         <Text style={styles.details}>
           <Text style={styles.rating}>Calif. {caregiver.rating}</Text> ({caregiver.reviews} opiniones) · {caregiver.distance}
@@ -36,7 +37,7 @@ export function CaregiverCard({ caregiver, onPress, compact = false }: Props) {
       <View style={styles.priceBlock}>
         <Text style={styles.price}>${caregiver.hourlyRate}</Text>
         <Text style={styles.priceUnit}>MXN / hora</Text>
-        <Ionicons color={colors.muted} name="chevron-forward" size={15} style={styles.chevron} />
+        <ChevronRight color={colors.muted} size={15} style={styles.chevron} />
       </View>
     </Pressable>
   );

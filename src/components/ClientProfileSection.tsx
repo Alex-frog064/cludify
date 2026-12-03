@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
-import { LocalizedText as Text, LocalizedTextInput as TextInput } from './LocalizedText';
+import { LocalizedText as Text } from './LocalizedText';
+import { FormField } from './FormField';
 import { Plus, UserRoundPlus } from 'lucide-react-native';
 import {
   createAbuelo,
@@ -717,18 +718,15 @@ function FormInput({
   keyboardType?: 'default' | 'numeric';
 }) {
   return (
-    <View style={styles.inputGroup}>
-      <Text style={styles.formLabel}>{label}</Text>
-      <TextInput
-        keyboardType={keyboardType}
-        multiline={multiline}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={colors.line}
-        style={[styles.input, multiline && styles.multilineInput]}
-        value={value}
-      />
-    </View>
+    <FormField
+      keyboardType={keyboardType}
+      label={label}
+      multiline={multiline}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      value={value}
+      inputStyle={[styles.input, multiline && styles.multilineInput]}
+    />
   );
 }
 

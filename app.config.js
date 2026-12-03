@@ -2,6 +2,8 @@ module.exports = ({ config }) => ({
   ...config,
   plugins: [
     ...(config.plugins || []),
+    'expo-image',
+    'expo-splash-screen',
     [
       'expo-location',
       {

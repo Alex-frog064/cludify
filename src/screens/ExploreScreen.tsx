@@ -1,30 +1,31 @@
-import { Ionicons } from '@expo/vector-icons';
 import { colors, createThemedStyles } from '../theme';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import { ArrowRight, BadgeCheck, CircleAlert, ChevronDown, ChevronRight, Grid2X2, List, LocateFixed, MapPin, SlidersHorizontal, Star, Stethoscope, UsersRound } from 'lucide-react-native';
 import { LocalizedText as Text } from '../components/LocalizedText';
+import { ProfileImage } from '../components/ProfileImage';
 import * as Location from 'expo-location';
-import { ChevronRight, Star } from 'lucide-react-native';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
 import { Caregiver, Coordinates } from '../types';
 import { filterNearbyCaregivers, nearbyRadiusKm } from '../utils/nearbyCaregivers';
 import type { NearbyCaregiver } from '../utils/nearbyCaregivers';
 import { loadVisibleCaregivers } from '../utils/visibleCaregivers';
+import { triggerSelectionHaptic } from '../utils/haptics';
 
 type Props = { onSelectCaregiver: (caregiver: Caregiver) => void; token?: string };
 type LocationStatus = 'loading' | 'ready' | 'denied' | 'error';
 type Category = 'Todos' | 'Adultos mayores' | 'Enfermería' | 'Urgente';
-type IconName = keyof typeof Ionicons.glyphMap;
 type DiscoveryItem =
   | { id: string; type: 'heading'; section: 'featured' | 'nearby' }
   | { id: string; type: 'caregiver'; section: 'featured' | 'nearby'; caregiver: NearbyCaregiver }
   | { id: string; type: 'empty'; section: 'featured' | 'nearby' };
 
-const categories: { label: Category; icon: IconName }[] = [
-  { label: 'Todos', icon: 'apps-outline' },
-  { label: 'Adultos mayores', icon: 'people-outline' },
-  { label: 'Enfermería', icon: 'medkit-outline' },
-  { label: 'Urgente', icon: 'alert-circle-outline' },
+const categories: { label: Category; icon: LucideIcon }[] = [
+  { label: 'Todos', icon: Grid2X2 },
+  { label: 'Adultos mayores', icon: UsersRound },
+  { label: 'Enfermería', icon: Stethoscope },
+  { label: 'Urgente', icon: CircleAlert },
 ];
 const radiusOptions = [5, 10, 20];
 const defaultLocation: Coordinates = { latitude: 19.3869, longitude: -99.1627 };
@@ -192,6 +193,7 @@ export function ExploreScreen({ onSelectCaregiver, token }: Props) {
         : 'Cuidadores disponibles en tu zona';
 
   const cycleSearchRadius = () => {
+    triggerSelectionHaptic();
     setSearchRadiusKm((current) => {
       const currentIndex = radiusOptions.indexOf(current);
       return radiusOptions[(currentIndex + 1) % radiusOptions.length];
@@ -239,15 +241,19 @@ export function ExploreScreen({ onSelectCaregiver, token }: Props) {
         >
           {categories.map((category) => {
             const active = activeCategory === category.label;
+            const Icon = category.icon;
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 key={category.label}
-                onPress={() => setActiveCategory(category.label)}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setActiveCategory(category.label);
+                }}
                 style={[styles.mapFilter, active && styles.mapFilterActive]}
               >
-                <Ionicons color={active ? colors.white : colors.ink} name={category.icon} size={14} />
+                <Icon color={active ? colors.white : colors.ink} size={14} />
                 <Text style={[styles.mapFilterText, active && styles.mapFilterTextActive]}>
                   {category.label}
                 </Text>
@@ -260,7 +266,7 @@ export function ExploreScreen({ onSelectCaregiver, token }: Props) {
       <View style={styles.mapControls}>
         <MapAction
           accessibilityLabel="Centrar mapa en mi ubicación"
-          icon="locate-outline"
+          icon={LocateFixed}
           onPress={() => { void locateUser(); }}
         />
         <Pressable
@@ -269,12 +275,12 @@ export function ExploreScreen({ onSelectCaregiver, token }: Props) {
           onPress={cycleSearchRadius}
           style={styles.radiusButton}
         >
-          <Ionicons color={colors.ink} name="options-outline" size={18} />
+          <SlidersHorizontal color={colors.ink} size={18} />
           <Text style={styles.radiusText}>{searchRadiusKm} km</Text>
         </Pressable>
         <MapAction
           accessibilityLabel={sheetExpanded ? 'Contraer lista de cuidadores' : 'Abrir lista de cuidadores'}
-          icon={sheetExpanded ? 'chevron-down' : 'list-outline'}
+          icon={sheetExpanded ? ChevronDown : List}
           onPress={() => {
             setSelectedCaregiver(null);
             setSheetExpanded((expanded) => !expanded);
@@ -364,7 +370,7 @@ export function ExploreScreen({ onSelectCaregiver, token }: Props) {
                   <View style={styles.emptyList}>
                     {token && caregiversLoading ? <ActivityIndicator color={colors.teal} size="small" /> : (
                       <>
-                        <Ionicons color={colors.muted} name="location-outline" size={21} />
+                        <MapPin color={colors.muted} size={21} />
                         <Text style={styles.emptyListText}>
                           {!token
                             ? 'Inicia sesión para descubrir cuidadores.'
@@ -403,21 +409,24 @@ function matchesCategory(caregiver: NearbyCaregiver, category: Category) {
 
 function MapAction({
   accessibilityLabel,
-  icon,
+  icon: Icon,
   onPress,
 }: {
   accessibilityLabel: string;
-  icon: IconName;
+  icon: LucideIcon;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        triggerSelectionHaptic();
+        onPress();
+      }}
       style={styles.mapAction}
     >
-      <Ionicons color={colors.ink} name={icon} size={19} />
+      <Icon color={colors.ink} size={19} />
     </Pressable>
   );
 }
@@ -438,12 +447,12 @@ function FeaturedCaregiverCard({
       style={styles.featuredCard}
     >
       <View style={styles.featuredAvatar}>
-        <Image resizeMode="cover" source={{ uri: caregiver.image }} style={styles.featuredAvatarImage} />
+        <ProfileImage fallbackText={caregiver.name} uri={caregiver.image} style={styles.featuredAvatarImage} />
       </View>
       <View style={styles.featuredInfo}>
         <View style={styles.featuredNameLine}>
           <Text numberOfLines={1} style={styles.featuredName}>{caregiver.name}</Text>
-          {caregiver.verified && <Ionicons color={colors.teal} name="checkmark-circle" size={14} />}
+          {caregiver.verified && <BadgeCheck color={colors.teal} size={14} />}
         </View>
         <Text numberOfLines={1} style={styles.featuredRole}>
           {caregiver.specialties[0] || caregiver.title}
@@ -471,12 +480,12 @@ function CaregiverListItem({ caregiver, onPress }: { caregiver: NearbyCaregiver;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.caregiverRow}>
       <View style={styles.caregiverAvatar}>
-        <Image resizeMode="cover" source={{ uri: caregiver.image }} style={styles.caregiverAvatarImage} />
+        <ProfileImage fallbackText={caregiver.name} uri={caregiver.image} style={styles.caregiverAvatarImage} />
       </View>
       <View style={styles.caregiverInfo}>
         <View style={styles.caregiverNameLine}>
           <Text numberOfLines={1} style={styles.caregiverName}>{caregiver.name}</Text>
-          {caregiver.verified && <Ionicons color={colors.teal} name="checkmark-circle" size={14} />}
+          {caregiver.verified && <BadgeCheck color={colors.teal} size={14} />}
           <View style={styles.rating}>
             <Star color={colors.secondary} fill={colors.secondary} size={12} strokeWidth={1.8} />
             <Text style={styles.ratingText}>{caregiver.rating}</Text>
@@ -513,7 +522,7 @@ function CaregiverDetail({
       <View style={styles.detailTopline}>
         <View style={styles.detailIdentity}>
           <View style={styles.detailAvatar}>
-            <Image resizeMode="cover" source={{ uri: caregiver.image }} style={styles.detailAvatarImage} />
+            <ProfileImage fallbackText={caregiver.name} uri={caregiver.image} style={styles.detailAvatarImage} />
           </View>
           <View style={styles.detailNameCopy}>
             <Text numberOfLines={1} style={styles.detailName}>{caregiver.name}</Text>
@@ -539,7 +548,7 @@ function CaregiverDetail({
       </View>
 
       <View style={styles.detailLocation}>
-        <Ionicons color={colors.teal} name="location-outline" size={17} />
+        <MapPin color={colors.teal} size={17} />
         <Text numberOfLines={1} style={styles.detailLocationText}>
           {caregiver.location} · {caregiver.distance}
         </Text>
@@ -548,7 +557,7 @@ function CaregiverDetail({
 
       <Pressable accessibilityRole="button" onPress={onOpenProfile} style={styles.profileButton}>
         <Text style={styles.profileButtonText}>Ver perfil completo</Text>
-        <Ionicons color={colors.white} name="arrow-forward" size={17} />
+        <ArrowRight color={colors.white} size={17} />
       </Pressable>
     </View>
   );

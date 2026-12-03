@@ -645,7 +645,7 @@ function FamilyStat({ value, label }: { value: string; label: string }) {
 
 const styles = createThemedStyles(() => StyleSheet.create({
   screenScroll: { flex: 1 },
-  screen: { backgroundColor: colors.canvas, flexGrow: 1, paddingHorizontal: 19, paddingTop: 30, paddingBottom: 46 },
+  screen: { alignSelf: 'center', backgroundColor: colors.canvas, flexGrow: 1, maxWidth: 960, paddingHorizontal: 19, paddingTop: 30, paddingBottom: 46, width: '100%' },
   profileScreen: { backgroundColor: profilePalette.canvas, flexGrow: 1, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 112 },
   profileHeader: { marginBottom: 17 },
   profileTitle: { color: profilePalette.ink, fontSize: 24, fontWeight: '800' },
