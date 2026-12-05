@@ -7,7 +7,8 @@ import { LocalizedText as Text } from '../components/LocalizedText';
 import { AppButton } from '../components/AppButton';
 import { FormField } from '../components/FormField';
 import { FormNotice } from '../components/FormNotice';
-import { createServicio, getAbuelos, updateServicio } from '../api/auth';
+import { PaymentProgressBar } from '../components/PaymentProgressBar';
+import { confirmarPago, crearPaymentIntent, createServicio, getAbuelos, updateServicio } from '../api/auth';
 import { colors , createThemedStyles} from '../theme';
 import type { Caregiver, Servicio } from '../types';
 import { mapServicio } from '../utils/servicio';
@@ -68,6 +69,8 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
   const [selectedAbueloId, setSelectedAbueloId] = useState<number | null>(servicio?.abuelo_id ?? null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [estadoPagoLocal, setEstadoPagoLocal] = useState(servicio?.estado_pago ?? 'pendiente');
   const {
     control,
     handleSubmit,
@@ -290,6 +293,33 @@ export function ServiceRequestScreen({ caregiver, servicio, token, onBack, onCre
               />
             </View>
           </View>
+          {isEditing && servicio && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Pago del servicio (Stripe)</Text>
+              <PaymentProgressBar estado={estadoPagoLocal} />
+              {estadoPagoLocal !== 'pagado' && estadoPagoLocal !== 'liquidado' && (
+                <View style={{ marginTop: 12 }}>
+                  <AppButton
+                    disabled={paying}
+                    label={paying ? 'Procesando pago...' : `Pagar $${total} MXN con tarjeta`}
+                    onPress={async () => {
+                      setError('');
+                      setPaying(true);
+                      try {
+                        const intent = await crearPaymentIntent(servicio.id, 'pm_card_visa', token);
+                        const conf = await confirmarPago(servicio.id, intent.payment_intent_id, token);
+                        setEstadoPagoLocal(conf.estado_pago || 'pagado');
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : 'No se pudo procesar el pago.');
+                      } finally {
+                        setPaying(false);
+                      }
+                    }}
+                  />
+                </View>
+              )}
+            </View>
+          )}
           {isEditing && (
             <View style={[styles.row, compactFields && styles.rowCompact]}>
               <View style={styles.field}>

@@ -10,6 +10,7 @@ import { CaregiverTabKey, TabKey } from '../components/BottomTabBar';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { ConsultasChat } from '../components/ConsultasChat';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
+import { PaymentProgressBar } from '../components/PaymentProgressBar';
 import { FormField } from '../components/FormField';
 import { FormNotice } from '../components/FormNotice';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
@@ -870,6 +871,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
               <Text style={styles.serviceMeta}>
                 Pago: {s.estado_pago} · Familiar: {s.aceptado_por_familiar ? 'aceptó' : 'pendiente'} · Tú: {s.aceptado_por_cuidador ? 'aceptaste' : 'pendiente'}
               </Text>
+              <PaymentProgressBar estado={s.estado_pago} />
               <View style={styles.serviceActions}>
                 <Pressable onPress={() => onOpenPaciente(s.abuelo_id)} style={styles.messageAction}><Text style={styles.messageActionText}>Ver paciente</Text></Pressable>
                 {!s.aceptado_por_cuidador && s.estado === 'activo' && (
