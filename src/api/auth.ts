@@ -443,3 +443,52 @@ export function enviarMensajeConsulta(consultaId: number, contenido: string, tok
 export function marcarMensajesLeidos(consultaId: number, token?: string) {
   return request<{ actualizados: number }>(`/consultas/${consultaId}/mensajes/leidos`, {}, token, 'PUT');
 }
+
+export type MetodoPagoTarjeta = {
+  id: string;
+  marca: string;
+  ultimos_4: string;
+  exp_mes?: number;
+  exp_anio?: number;
+};
+
+export function getPagosConfig() {
+  return request<{
+    publishableKey: string | null;
+    comisionPorcentaje: number;
+    stripeConfigurado: boolean;
+    moneda: string;
+  }>('/pagos/config', undefined, undefined, 'GET');
+}
+
+export function crearSetupIntent(token?: string) {
+  return request<{ client_secret: string; customer_id: string }>('/pagos/metodos/setup-intent', {}, token);
+}
+
+export function listarMetodosPago(token?: string) {
+  return request<MetodoPagoTarjeta[]>('/pagos/metodos', undefined, token, 'GET');
+}
+
+export function eliminarMetodoPago(pmId: string, token?: string) {
+  return request<{ mensaje: string }>(`/pagos/metodos/${pmId}`, undefined, token, 'DELETE');
+}
+
+export function crearPaymentIntent(servicio_id: number, payment_method_id?: string, token?: string) {
+  return request<{
+    client_secret: string;
+    payment_intent_id: string;
+    status: string;
+    estado_pago: string;
+    total: number;
+    comision_plataforma: number;
+    monto_cuidador: number;
+  }>('/pagos/crear-intent', { servicio_id, ...(payment_method_id ? { payment_method_id } : {}) }, token);
+}
+
+export function confirmarPago(servicio_id: number, payment_intent_id: string, token?: string) {
+  return request<{ mensaje: string; estado_pago: string }>(
+    '/pagos/confirmar',
+    { servicio_id, payment_intent_id },
+    token,
+  );
+}
