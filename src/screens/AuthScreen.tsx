@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { colors as themeColors, createThemedStyles } from '../theme';
 import { Image } from 'expo-image';
-import { ActivityIndicator, Modal, Pressable, ScrollView, useWindowDimensions, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput as NativeTextInput, useWindowDimensions, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '../components/LocalizedText';
-import { AppButton } from '../components/AppButton';
-import { FormField } from '../components/FormField';
+import { AppInput, AuthBanner, PasswordInput, PasswordStrength, PrimaryButton } from '../components/AuthFormComponents';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { z } from 'zod';
+import { ArrowLeft, BriefcaseBusiness, IdCard, Mail, MapPin, Phone, UserRound, type LucideIcon } from 'lucide-react-native';
 import { ScreenTransition } from '../components/ScreenTransition';
 import { AppScreen } from '../components/AppScreen';
 import { getCuidadores, loginUser, recuperarPassword, registerUser, restablecerPassword } from '../api/auth';
@@ -14,7 +14,29 @@ import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { AccountRole, Coordinates, UserAccount } from '../types';
 
 type AuthMode = 'login' | 'signup';
-type ValidatedField = 'name' | 'phone' | 'password' | 'identificationNumber' | 'rfc';
+type AuthField =
+  | 'name'
+  | 'email'
+  | 'phone'
+  | 'password'
+  | 'confirmPassword'
+  | 'professionalTitle'
+  | 'serviceLocation'
+  | 'identificationNumber'
+  | 'rfc';
+type AuthValues = {
+  isSignup: boolean;
+  isCaregiverSignup: boolean;
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  confirmPassword: string;
+  professionalTitle: string;
+  serviceLocation: string;
+  identificationNumber: string;
+  rfc: string;
+};
 
 const PHONE_MAX_LENGTH = 10;
 const LICENSE_MIN_LENGTH = 7;
@@ -30,6 +52,7 @@ const authFormSchema = z.object({
   email: z.string(),
   phone: z.string(),
   password: z.string(),
+  confirmPassword: z.string(),
   professionalTitle: z.string(),
   serviceLocation: z.string(),
   identificationNumber: z.string(),
@@ -40,25 +63,35 @@ const authFormSchema = z.object({
   const issue = (path: string, message: string) => context.addIssue({ code: 'custom', path: [path], message });
 
   if (!email || email.length > EMAIL_MAX_LENGTH || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    issue('email', !email || !email.includes('@') || !email.includes('.')
-      ? 'Escribe un correo electrónico válido.'
+    issue('email', !email
+      ? 'Ingresa tu correo electrónico.'
       : email.length > EMAIL_MAX_LENGTH
         ? `El correo no puede exceder ${EMAIL_MAX_LENGTH} caracteres.`
-        : 'Escribe un correo electrónico válido.');
+        : 'El correo no tiene un formato válido (ej. nombre@correo.com).');
   }
-  if (password.length < 8) issue('password', 'La contraseña debe tener al menos 8 caracteres.');
+  if (!password) issue('password', 'Ingresa tu contraseña.');
+  else if (password.length < 8) issue('password', 'La contraseña debe tener al menos 8 caracteres.');
   else if (password.length > PASSWORD_MAX_LENGTH) issue('password', `La contraseña no puede exceder ${PASSWORD_MAX_LENGTH} caracteres.`);
 
   if (!values.isSignup) return;
+  if (password.length >= 8 && !/[A-ZÁÉÍÓÚÜÑ]/.test(password)) issue('password', 'Incluye al menos una letra mayúscula.');
+  else if (password.length >= 8 && !/\d/.test(password)) issue('password', 'Incluye al menos un número.');
+  if (!values.confirmPassword) issue('confirmPassword', 'Confirma tu contraseña.');
+  else if (values.confirmPassword !== values.password) issue('confirmPassword', 'Las contraseñas no coinciden.');
   if (!values.name.trim()) issue('name', 'Ingresa tu nombre completo.');
-  if (!/^\d{10}$/.test(values.phone)) issue('phone', `El teléfono debe tener exactamente ${PHONE_MAX_LENGTH} dígitos.`);
+  if (!values.phone.trim()) issue('phone', 'Ingresa tu teléfono.');
+  else if (!/^\d{10}$/.test(values.phone)) issue('phone', `El teléfono debe tener exactamente ${PHONE_MAX_LENGTH} dígitos.`);
   if (!values.isCaregiverSignup) return;
   if (!values.professionalTitle.trim()) issue('professionalTitle', 'Escribe tu título profesional.');
   if (!values.serviceLocation.trim()) issue('serviceLocation', 'Escribe la zona donde ofreces cuidados.');
-  if (!/^\d{7,8}$/.test(values.identificationNumber)) {
+  if (!values.identificationNumber.trim()) {
+    issue('identificationNumber', 'Ingresa tu cédula profesional.');
+  } else if (!/^\d{7,8}$/.test(values.identificationNumber)) {
     issue('identificationNumber', `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`);
   }
-  if (!/^[a-zA-Z0-9]{12,13}$/.test(values.rfc)) {
+  if (!values.rfc.trim()) {
+    issue('rfc', 'Ingresa tu RFC.');
+  } else if (!/^[a-zA-Z0-9]{12,13}$/.test(values.rfc)) {
     issue('rfc', `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres alfanuméricos.`);
   }
 });
@@ -73,6 +106,39 @@ const authColors = {
   get canvas() { return themeColors.canvas; },
 };
 
+function mapAuthError(error: unknown, isSignup: boolean): { message: string; field?: AuthField } {
+  const raw = error instanceof Error ? error.message : 'No se pudo completar la solicitud.';
+  const normalized = raw.toLowerCase();
+  if (/network request failed|failed to fetch|network error|err_network|econnaborted|sin conexión|no se pudo conectar|timeout|timed out|tardó demasiado/.test(normalized)) {
+    return { message: 'Sin conexión. Revisa tu internet e inténtalo de nuevo.' };
+  }
+  if (/internal server|server error|error interno|status.?500|\b500\b/.test(normalized)) {
+    return { message: 'Algo salió mal de nuestra parte. Inténtalo más tarde.' };
+  }
+  if (isSignup && /already registered|already exists|already taken|duplicate|correo.*(registrado|existe|ocupado)|email.*(registered|exists|taken)/.test(normalized)) {
+    return { message: 'Este correo ya está registrado. Inicia sesión o usa otro correo.', field: 'email' };
+  }
+  if (!isSignup && /invalid credentials|invalid.*(email|password)|email or password|incorrect.*(password|contrase)|credenciales|unauthorized|no autorizado/.test(normalized)) {
+    return { message: 'Correo o contraseña incorrectos.' };
+  }
+  if (/validation|validación|invalid|inválid|400|422/.test(normalized)) {
+    const field = /email|correo/.test(normalized)
+      ? 'email'
+      : /phone|teléfono|telefono/.test(normalized)
+        ? 'phone'
+        : /password|contraseña/.test(normalized)
+          ? 'password'
+          : /name|nombre/.test(normalized)
+            ? 'name'
+            : undefined;
+    if (field) return { message: `Revisa el campo ${field === 'email' ? 'de correo electrónico' : field === 'phone' ? 'de teléfono' : field === 'password' ? 'de contraseña' : 'de nombre'} e inténtalo de nuevo.`, field };
+    if (/\b(400|422)\b/.test(normalized) || /validation|validación/.test(normalized)) {
+      return { message: 'Revisa los datos ingresados e inténtalo de nuevo.' };
+    }
+  }
+  return { message: raw || 'No se pudo completar la solicitud.' };
+}
+
 type Props = {
   mode: AuthMode;
   onBack: () => void;
@@ -84,13 +150,22 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const compactLayout = windowHeight < 700;
   const horizontalPadding = Math.max(16, Math.min(24, windowWidth * 0.055));
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const inputRefs = useRef<Partial<Record<AuthField, ComponentRef<typeof NativeTextInput> | null>>>({});
+  const formPanelOffset = useRef(0);
+  const fieldOffsets = useRef<Partial<Record<AuthField, number>>>({});
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [nameError, setNameError] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [confirmPasswordError, setConfirmPasswordError] = useState('');
+  const [professionalTitleError, setProfessionalTitleError] = useState('');
+  const [serviceLocationError, setServiceLocationError] = useState('');
   const [identificationNumberError, setIdentificationNumberError] = useState('');
   const [rfcError, setRfcError] = useState('');
   const [professionalTitle, setProfessionalTitle] = useState('');
@@ -104,99 +179,114 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryError, setRecoveryError] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [touchedFields, setTouchedFields] = useState<Set<AuthField>>(new Set());
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const isSignup = mode === 'signup';
   const isCaregiverSignup = isSignup && role === 'caregiver';
 
-  const updateValidatedField = (field: ValidatedField, value: string) => {
+  const getAuthValues = (overrides: Partial<AuthValues> = {}): AuthValues => ({
+    isSignup,
+    isCaregiverSignup,
+    name,
+    email,
+    phone,
+    password,
+    confirmPassword,
+    professionalTitle,
+    serviceLocation,
+    identificationNumber,
+    rfc,
+    ...overrides,
+  });
+
+  const setFieldError = (field: AuthField, message: string) => {
+    switch (field) {
+      case 'name': setNameError(message); break;
+      case 'email': setEmailError(message); break;
+      case 'phone': setPhoneError(message); break;
+      case 'password': setPasswordError(message); break;
+      case 'confirmPassword': setConfirmPasswordError(message); break;
+      case 'professionalTitle': setProfessionalTitleError(message); break;
+      case 'serviceLocation': setServiceLocationError(message); break;
+      case 'identificationNumber': setIdentificationNumberError(message); break;
+      case 'rfc': setRfcError(message); break;
+    }
+  };
+
+  const validateField = (field: AuthField, overrides: Partial<AuthValues> = {}) => {
+    const result = authFormSchema.safeParse(getAuthValues(overrides));
+    const message = result.success
+      ? ''
+      : result.error.issues.find((issue) => issue.path[0] === field)?.message ?? '';
+    setFieldError(field, message);
+    return message;
+  };
+
+  const fieldOrder: AuthField[] = isSignup
+    ? ['name', 'email', 'phone', 'password', 'confirmPassword', ...(isCaregiverSignup
+      ? ['professionalTitle', 'serviceLocation', 'identificationNumber', 'rfc'] as AuthField[]
+      : [])]
+    : ['email', 'password'];
+
+  const focusNext = (field: AuthField) => {
+    const nextIndex = fieldOrder.indexOf(field) + 1;
+    const nextField = fieldOrder[nextIndex];
+    if (nextField) inputRefs.current[nextField]?.focus();
+    else void submit();
+  };
+  const getReturnKeyType = (field: AuthField) =>
+    fieldOrder[fieldOrder.length - 1] === field ? 'done' as const : 'next' as const;
+
+  const setAuthField = (field: AuthField, input: string) => {
     setError('');
+    let value = input;
     if (field === 'name') {
-      const cleaned = value.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]/g, '');
-      setName(cleaned);
-      setNameError(
-        value !== cleaned
-          ? 'El nombre solo puede incluir letras y espacios.'
-          : cleaned.trim()
-            ? ''
-            : 'Ingresa tu nombre completo.',
-      );
-      return;
+      value = input.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]/g, '');
+      setName(value);
+      if (value !== input) setNameError('El nombre solo puede incluir letras y espacios.');
+    } else if (field === 'email') {
+      setEmail(value);
+    } else if (field === 'phone') {
+      value = input.replace(/\D/g, '').slice(0, PHONE_MAX_LENGTH);
+      setPhone(value);
+    } else if (field === 'password') {
+      setPassword(value);
+    } else if (field === 'confirmPassword') {
+      setConfirmPassword(value);
+    } else if (field === 'professionalTitle') {
+      setProfessionalTitle(value);
+    } else if (field === 'serviceLocation') {
+      setServiceLocation(value);
+      setServiceCoordinates(undefined);
+    } else if (field === 'identificationNumber') {
+      value = input.replace(/\D/g, '').slice(0, LICENSE_MAX_LENGTH);
+      setIdentificationNumber(value);
+    } else {
+      value = input.replace(/[^a-zA-Z0-9]/g, '').slice(0, RFC_MAX_LENGTH).toUpperCase();
+      setRfc(value);
     }
-
-    if (field === 'phone') {
-      const digits = value.replace(/\D/g, '');
-      setPhone(digits.slice(0, PHONE_MAX_LENGTH));
-      setPhoneError(
-        /\D/.test(value)
-          ? 'El teléfono solo puede incluir dígitos.'
-          : digits.length > PHONE_MAX_LENGTH
-            ? `El teléfono admite máximo ${PHONE_MAX_LENGTH} dígitos.`
-            : digits.length > 0 && digits.length < PHONE_MAX_LENGTH
-              ? `Ingresa los ${PHONE_MAX_LENGTH} dígitos del teléfono.`
-              : digits.length === 0
-                ? 'El teléfono es obligatorio.'
-                : '',
-      );
-      return;
+    if (touchedFields.has(field) || hasSubmitted) validateField(field, { [field]: value });
+    if (field === 'password' && (touchedFields.has('confirmPassword') || hasSubmitted)) {
+      validateField('confirmPassword', { password: value });
     }
+  };
 
-    if (field === 'password') {
-      const trimmed = value;
-      setPassword(trimmed);
-      setPasswordError(
-        trimmed.length === 0
-          ? 'La contraseña es obligatoria.'
-          : trimmed.length < 8
-            ? 'La contraseña debe tener al menos 8 caracteres.'
-            : trimmed.length > PASSWORD_MAX_LENGTH
-              ? `La contraseña no puede exceder ${PASSWORD_MAX_LENGTH} caracteres.`
-              : '',
-      );
-      return;
-    }
-
-    if (field === 'identificationNumber') {
-      const digits = value.replace(/\D/g, '');
-      setIdentificationNumber(digits.slice(0, LICENSE_MAX_LENGTH));
-      setIdentificationNumberError(
-        /\D/.test(value)
-          ? 'La cédula profesional solo puede incluir dígitos.'
-          : digits.length > LICENSE_MAX_LENGTH
-            ? `La cédula admite máximo ${LICENSE_MAX_LENGTH} dígitos.`
-            : digits.length === 0
-              ? 'La cédula profesional es obligatoria.'
-              : digits.length < LICENSE_MIN_LENGTH
-                ? `La cédula debe tener entre ${LICENSE_MIN_LENGTH} y ${LICENSE_MAX_LENGTH} dígitos.`
-                : '',
-      );
-      return;
-    }
-
-    const alphanumeric = value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-    setRfc(alphanumeric.slice(0, RFC_MAX_LENGTH));
-    setRfcError(
-      /[^a-zA-Z0-9]/.test(value)
-        ? 'El RFC solo puede incluir letras y números.'
-        : alphanumeric.length > RFC_MAX_LENGTH
-          ? `El RFC admite máximo ${RFC_MAX_LENGTH} caracteres.`
-          : alphanumeric.length === 0
-            ? 'El RFC es obligatorio.'
-            : alphanumeric.length < RFC_MIN_LENGTH
-              ? `El RFC debe tener entre ${RFC_MIN_LENGTH} y ${RFC_MAX_LENGTH} caracteres.`
-              : '',
-    );
+  const handleFieldBlur = (field: AuthField) => {
+    setTouchedFields((current) => new Set(current).add(field));
+    validateField(field);
   };
 
   const handlePasswordRecovery = async () => {
     const correo = email.trim().toLowerCase();
-    if (!correo || !correo.includes('@') || !correo.includes('.')) {
-      setError('Escribe tu correo antes de solicitar la recuperación.');
+    if (!correo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+      setEmailError(!correo ? 'Ingresa tu correo electrónico.' : 'El correo no tiene un formato válido (ej. nombre@correo.com).');
       return;
     }
+    setEmailError('');
     setError('');
     setRecoveryError('');
     setLoading(true);
@@ -208,7 +298,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
       setRecoveryMessage(res.mensaje);
       setShowRecoveryModal(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo iniciar la recuperación.');
+      setError(mapAuthError(e, false).message);
     } finally {
       setLoading(false);
     }
@@ -244,52 +334,39 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   };
 
   const submit = async () => {
+    if (loading) return;
+    setHasSubmitted(true);
     setError('');
     setNameError('');
+    setEmailError('');
     setPhoneError('');
     setPasswordError('');
+    setConfirmPasswordError('');
+    setProfessionalTitleError('');
+    setServiceLocationError('');
     setIdentificationNumberError('');
     setRfcError('');
-    const validation = authFormSchema.safeParse({
-      isSignup,
-      isCaregiverSignup,
-      name,
-      email,
-      phone,
-      password,
-      professionalTitle,
-      serviceLocation,
-      identificationNumber,
-      rfc,
-    });
+    const validation = authFormSchema.safeParse(getAuthValues());
     if (!validation.success) {
       let formError = '';
       validation.error.issues.forEach(({ path, message }) => {
-        switch (path[0]) {
-          case 'name':
-            setNameError(message);
-            break;
-          case 'phone':
-            setPhoneError(message);
-            break;
-          case 'password':
-            setPasswordError(message);
-            break;
-          case 'identificationNumber':
-            setIdentificationNumberError(
-              identificationNumber.trim()
-                ? message
-                : 'La cédula profesional es obligatoria.',
-            );
-            break;
-          case 'rfc':
-            setRfcError(rfc.trim() ? message : 'El RFC es obligatorio.');
-            break;
-          default:
-            formError ||= message;
+        const field = path[0] as AuthField;
+        if (fieldOrder.includes(field)) {
+          setFieldError(field, message);
+        } else {
+          formError ||= message;
         }
       });
       if (formError) setError(formError);
+      const invalid = new Set(validation.error.issues.map(({ path }) => path[0]));
+      const firstInvalid = fieldOrder.find((field) => invalid.has(field));
+      if (firstInvalid) {
+        setTimeout(() => {
+          const fieldY = formPanelOffset.current + (fieldOffsets.current[firstInvalid] ?? 0);
+          scrollRef.current?.scrollTo({ y: Math.max(fieldY - 28, 0), animated: true });
+          setTimeout(() => inputRefs.current[firstInvalid]?.focus(), 240);
+        }, 0);
+      }
       return;
     }
 
@@ -376,8 +453,13 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
           : {}),
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'No se pudo completar la solicitud.';
-      setError(message);
+      const mappedError = mapAuthError(e, isSignup);
+      if (mappedError.field) {
+        setFieldError(mappedError.field, mappedError.message);
+        setTimeout(() => inputRefs.current[mappedError.field as AuthField]?.focus(), 0);
+      } else {
+        setError(mappedError.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -387,10 +469,16 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
     setError('');
     setRecoveryMessage('');
     setNameError('');
+    setEmailError('');
     setPhoneError('');
     setPasswordError('');
+    setConfirmPasswordError('');
+    setProfessionalTitleError('');
+    setServiceLocationError('');
     setIdentificationNumberError('');
     setRfcError('');
+    setTouchedFields(new Set());
+    setHasSubmitted(false);
     if (!isSignup) setRole('caregiver');
     onChangeMode(isSignup ? 'login' : 'signup');
   };
@@ -434,9 +522,10 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
         statusBarStyle="light"
       >
         <Pressable accessibilityLabel="Volver" accessibilityRole="button" onPress={onBack} style={styles.back}>
-          <Text style={styles.backText}>{'‹'}</Text>
+          <ArrowLeft color={authColors.ink} size={20} />
         </Pressable>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={[
             styles.scrollContent,
             {
@@ -454,7 +543,7 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
               !isSignup && styles.loginFormPanel,
               compactLayout && styles.compactFormPanel,
               compactLayout && !isSignup && styles.compactLoginFormPanel,
-            ]}>
+            ]} onLayout={(event) => { formPanelOffset.current = event.nativeEvent.layout.y; }}>
               <View style={styles.brandLockup}>
                 {isSignup && (
                   <View style={styles.brandMark}><Text style={styles.brandMarkText}>Q</Text></View>
@@ -484,74 +573,144 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
                     <RoleOption
                       active={role === 'family'}
                       description="Busco cuidado para mi familia"
-                      icon="F"
+                      icon={UserRound}
                       label="Familia"
                       onPress={() => setRole('family')}
                     />
                     <RoleOption
                       active={role === 'caregiver'}
                       description="Quiero ofrecer mis servicios"
-                      icon="C"
+                      icon={BriefcaseBusiness}
                       label="Cuidador"
                       onPress={() => setRole('caregiver')}
                     />
                   </View>
                   <Text style={styles.sectionTitle}>Cuenta</Text>
-                  <Input
+                  <AppInput
+                    autoComplete="name"
+                    autoCapitalize="words"
+                    icon={UserRound}
                     error={nameError}
+                    inputRef={(instance) => { inputRefs.current.name = instance; }}
                     label="Nombre completo"
+                    maxLength={100}
+                    onBlur={() => handleFieldBlur('name')}
                     value={name}
-                    onChangeText={(value) => updateValidatedField('name', value)}
+                    onChangeText={(value) => setAuthField('name', value)}
+                    onFieldLayout={(event) => { fieldOffsets.current.name = event.nativeEvent.layout.y; }}
+                    onSubmitEditing={() => focusNext('name')}
                     placeholder="Tu nombre"
+                    returnKeyType={getReturnKeyType('name')}
+                    textContentType="name"
+                    valid={touchedFields.has('name') && !nameError && !!name}
                   />
-                  <Input
+                  <AppInput
                     autoCapitalize="none"
+                    autoComplete="email"
+                    autoCorrect={false}
+                    icon={Mail}
                     keyboardType="email-address"
                     label="Correo electrónico"
+                    error={emailError}
+                    inputRef={(instance) => { inputRefs.current.email = instance; }}
+                    maxLength={EMAIL_MAX_LENGTH}
+                    onBlur={() => handleFieldBlur('email')}
                     value={email}
-                    onChangeText={(value) => {
-                      setEmail(value);
-                      setError('');
-                    }}
+                    onChangeText={(value) => setAuthField('email', value)}
+                    onFieldLayout={(event) => { fieldOffsets.current.email = event.nativeEvent.layout.y; }}
+                    onSubmitEditing={() => focusNext('email')}
                     placeholder="nombre@correo.com"
+                    returnKeyType={getReturnKeyType('email')}
+                    textContentType="emailAddress"
+                    valid={touchedFields.has('email') && !emailError && !!email}
                   />
-                  <Input
+                  <AppInput
+                    autoComplete="tel"
+                    icon={Phone}
                     error={phoneError}
                     keyboardType="phone-pad"
                     label="Teléfono"
+                    inputRef={(instance) => { inputRefs.current.phone = instance; }}
+                    maxLength={PHONE_MAX_LENGTH}
+                    onBlur={() => handleFieldBlur('phone')}
                     value={phone}
-                    onChangeText={(value) => updateValidatedField('phone', value)}
+                    onChangeText={(value) => setAuthField('phone', value)}
+                    onFieldLayout={(event) => { fieldOffsets.current.phone = event.nativeEvent.layout.y; }}
+                    onSubmitEditing={() => focusNext('phone')}
                     placeholder="10 dígitos"
+                    returnKeyType={getReturnKeyType('phone')}
+                    textContentType="telephoneNumber"
+                    valid={touchedFields.has('phone') && !phoneError && !!phone}
                   />
-                  <Input
+                  <PasswordInput
+                    autoComplete="new-password"
                     error={passwordError}
                     label="Contraseña"
+                    inputRef={(instance) => { inputRefs.current.password = instance; }}
+                    maxLength={PASSWORD_MAX_LENGTH}
+                    onBlur={() => handleFieldBlur('password')}
                     value={password}
-                    onChangeText={(value) => updateValidatedField('password', value)}
+                    onChangeText={(value) => setAuthField('password', value)}
+                    onFieldLayout={(event) => { fieldOffsets.current.password = event.nativeEvent.layout.y; }}
+                    onSubmitEditing={() => focusNext('password')}
                     placeholder="Mínimo 8 caracteres"
-                    secureTextEntry
+                    returnKeyType={getReturnKeyType('password')}
+                    textContentType="newPassword"
+                    valid={touchedFields.has('password') && !passwordError && !!password}
+                  />
+                  <PasswordStrength password={password} />
+                  <PasswordInput
+                    autoComplete="new-password"
+                    error={confirmPasswordError}
+                    label="Confirmar contraseña"
+                    inputRef={(instance) => { inputRefs.current.confirmPassword = instance; }}
+                    maxLength={PASSWORD_MAX_LENGTH}
+                    onBlur={() => handleFieldBlur('confirmPassword')}
+                    value={confirmPassword}
+                    onChangeText={(value) => setAuthField('confirmPassword', value)}
+                    onFieldLayout={(event) => { fieldOffsets.current.confirmPassword = event.nativeEvent.layout.y; }}
+                    onSubmitEditing={() => focusNext('confirmPassword')}
+                    placeholder="Repite tu contraseña"
+                    returnKeyType={getReturnKeyType('confirmPassword')}
+                    textContentType="newPassword"
+                    valid={touchedFields.has('confirmPassword') && !confirmPasswordError && !!confirmPassword}
                   />
                   {isCaregiverSignup && (
                     <>
                       <Text style={styles.sectionTitle}>Perfil Profesional</Text>
-                      <Input
+                      <AppInput
+                        autoCapitalize="words"
+                        autoComplete="off"
+                        icon={BriefcaseBusiness}
+                        error={professionalTitleError}
                         label="Título profesional"
+                        inputRef={(instance) => { inputRefs.current.professionalTitle = instance; }}
+                        maxLength={100}
+                        onBlur={() => handleFieldBlur('professionalTitle')}
                         value={professionalTitle}
-                        onChangeText={(value) => {
-                          setProfessionalTitle(value);
-                          setError('');
-                        }}
+                        onChangeText={(value) => setAuthField('professionalTitle', value)}
+                        onFieldLayout={(event) => { fieldOffsets.current.professionalTitle = event.nativeEvent.layout.y; }}
+                        onSubmitEditing={() => focusNext('professionalTitle')}
                         placeholder="Ej. Cuidadora de personas mayores"
+                        returnKeyType={getReturnKeyType('professionalTitle')}
+                        valid={touchedFields.has('professionalTitle') && !professionalTitleError && !!professionalTitle}
                       />
-                      <Input
+                      <AppInput
+                        autoCapitalize="words"
+                        autoComplete="off"
+                        icon={MapPin}
+                        error={serviceLocationError}
                         label="Zona donde ofreces cuidados"
+                        inputRef={(instance) => { inputRefs.current.serviceLocation = instance; }}
+                        maxLength={120}
+                        onBlur={() => handleFieldBlur('serviceLocation')}
                         value={serviceLocation}
-                        onChangeText={(value) => {
-                          setServiceLocation(value);
-                          setServiceCoordinates(undefined);
-                          setError('');
-                        }}
+                        onChangeText={(value) => setAuthField('serviceLocation', value)}
+                        onFieldLayout={(event) => { fieldOffsets.current.serviceLocation = event.nativeEvent.layout.y; }}
+                        onSubmitEditing={() => focusNext('serviceLocation')}
                         placeholder="Ej. Del Valle, Benito Juárez, CDMX"
+                        returnKeyType={getReturnKeyType('serviceLocation')}
+                        valid={touchedFields.has('serviceLocation') && !serviceLocationError && !!serviceLocation}
                       />
                       <Pressable
                         accessibilityRole="button"
@@ -565,49 +724,84 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
                           <Text style={styles.locationButtonText}>Usar mi ubicación actual</Text>
                         )}
                       </Pressable>
-                      <Input
+                      <AppInput
+                        autoComplete="off"
+                        icon={IdCard}
                         keyboardType="number-pad"
                         label="Cédula profesional"
+                        inputRef={(instance) => { inputRefs.current.identificationNumber = instance; }}
+                        maxLength={LICENSE_MAX_LENGTH}
+                        onBlur={() => handleFieldBlur('identificationNumber')}
                         value={identificationNumber}
-                        onChangeText={(value) => updateValidatedField('identificationNumber', value)}
+                        onChangeText={(value) => setAuthField('identificationNumber', value)}
+                        onFieldLayout={(event) => { fieldOffsets.current.identificationNumber = event.nativeEvent.layout.y; }}
+                        onSubmitEditing={() => focusNext('identificationNumber')}
                         placeholder="Número de cédula"
                         error={identificationNumberError}
+                        returnKeyType={getReturnKeyType('identificationNumber')}
+                        valid={touchedFields.has('identificationNumber') && !identificationNumberError && !!identificationNumber}
                       />
-                      <Input
+                      <AppInput
                         autoCapitalize="characters"
+                        autoComplete="off"
                         error={rfcError}
+                        icon={IdCard}
                         label="RFC"
+                        inputRef={(instance) => { inputRefs.current.rfc = instance; }}
+                        maxLength={RFC_MAX_LENGTH}
+                        onBlur={() => handleFieldBlur('rfc')}
                         value={rfc}
-                        onChangeText={(value) => updateValidatedField('rfc', value)}
+                        onChangeText={(value) => setAuthField('rfc', value)}
+                        onFieldLayout={(event) => { fieldOffsets.current.rfc = event.nativeEvent.layout.y; }}
+                        onSubmitEditing={() => focusNext('rfc')}
                         placeholder="Ej. XAXX010101000"
+                        returnKeyType={getReturnKeyType('rfc')}
+                        valid={touchedFields.has('rfc') && !rfcError && !!rfc}
                       />
                     </>
                   )}
                 </>
               )}
               {!isSignup && (
-                <Input
+                <AppInput
                   autoCapitalize="none"
+                  autoComplete="email"
+                  autoCorrect={false}
+                  icon={Mail}
+                  inverse
                   keyboardType="email-address"
                   label="Correo electrónico"
-                  lightLabel
+                  error={emailError}
+                  inputRef={(instance) => { inputRefs.current.email = instance; }}
+                  maxLength={EMAIL_MAX_LENGTH}
+                  onBlur={() => handleFieldBlur('email')}
                   value={email}
-                  onChangeText={(value) => {
-                    setEmail(value);
-                    setError('');
-                  }}
+                  onChangeText={(value) => setAuthField('email', value)}
+                  onFieldLayout={(event) => { fieldOffsets.current.email = event.nativeEvent.layout.y; }}
+                  onSubmitEditing={() => focusNext('email')}
                   placeholder="nombre@correo.com"
+                  returnKeyType={getReturnKeyType('email')}
+                  textContentType="emailAddress"
+                  valid={touchedFields.has('email') && !emailError && !!email}
                 />
               )}
               {!isSignup && (
-                <Input
+                <PasswordInput
+                  autoComplete="current-password"
                   error={passwordError}
+                  inverse
                   label="Contraseña"
-                  lightLabel
+                  inputRef={(instance) => { inputRefs.current.password = instance; }}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  onBlur={() => handleFieldBlur('password')}
                   value={password}
-                  onChangeText={(value) => updateValidatedField('password', value)}
+                  onChangeText={(value) => setAuthField('password', value)}
+                  onFieldLayout={(event) => { fieldOffsets.current.password = event.nativeEvent.layout.y; }}
+                  onSubmitEditing={() => focusNext('password')}
                   placeholder="Mínimo 8 caracteres"
-                  secureTextEntry
+                  returnKeyType="done"
+                  textContentType="password"
+                  valid={touchedFields.has('password') && !passwordError && !!password}
                 />
               )}
               {!isSignup && (
@@ -629,13 +823,12 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
                   {recoveryMessage}
                 </Text>
               )}
-              {!!error && <Text accessibilityRole="alert" style={[styles.error, !isSignup && styles.loginText]}>{error}</Text>}
-              <AppButton
+              {!!error && <AuthBanner message={error} />}
+              <PrimaryButton
+                disabled={loading}
                 label={isCaregiverSignup ? 'Continuar con mi perfil' : isSignup ? 'Crear cuenta' : 'Iniciar sesión'}
                 loading={loading}
                 onPress={submit}
-                style={styles.primaryButton}
-                labelStyle={styles.primaryText}
               />
               <View style={styles.switchLine}>
                 <Text style={[styles.switchText, !isSignup && styles.loginText]}>
@@ -725,55 +918,29 @@ export function AuthScreen({ mode, onBack, onChangeMode, onComplete }: Props) {
   );
 }
 
-type InputProps = {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder: string;
-  error?: string;
-  lightLabel?: boolean;
-  secureTextEntry?: boolean;
-  autoCapitalize?: 'none' | 'sentences' | 'characters';
-  keyboardType?: 'default' | 'email-address' | 'phone-pad' | 'number-pad';
-};
-
-function Input({ label, error, lightLabel = false, ...inputProps }: InputProps) {
-  const [focused, setFocused] = useState(false);
-
-  return (
-    <FormField
-      {...inputProps}
-      error={error}
-      label={label}
-      lightLabel={lightLabel}
-      onBlur={() => setFocused(false)}
-      onFocus={() => setFocused(true)}
-      inputStyle={[styles.input, focused && styles.inputFocused]}
-    />
-  );
-}
-
 function RoleOption({
   active,
   description,
-  icon,
+  icon: Icon,
   label,
   onPress,
 }: {
   active: boolean;
   description: string;
-  icon: string;
+  icon: LucideIcon;
   label: string;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="radio"
+      accessibilityLabel={`${label}. ${description}`}
       accessibilityState={{ selected: active }}
+      accessibilityHint={active ? 'Seleccionado' : 'Toca para seleccionar este tipo de cuenta'}
       onPress={onPress}
       style={[styles.roleOption, active && styles.activeRoleOption]}
     >
-      <Text style={[styles.roleIcon, active && styles.activeRoleIcon]}>{icon}</Text>
+      <Icon color={active ? authColors.primary : authColors.secondary} size={21} strokeWidth={2} />
       <Text style={styles.roleLabel}>{label}</Text>
       <Text style={styles.roleDescription}>{description}</Text>
     </Pressable>
@@ -797,7 +964,6 @@ const styles = createThemedStyles(() => StyleSheet.create({
     width: 42,
     zIndex: 2,
   },
-  backText: { color: authColors.ink, fontSize: 32, lineHeight: 36, marginTop: -4 },
   scrollView: { flex: 1 },
   scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
   loginSpacer: { flexGrow: 1, minHeight: 0 },
@@ -838,16 +1004,12 @@ const styles = createThemedStyles(() => StyleSheet.create({
   roleLabel: { color: authColors.ink, fontSize: 12, fontWeight: '800', marginTop: 4 },
   roleDescription: { color: authColors.secondary, fontSize: 9, lineHeight: 13, marginTop: 4, textAlign: 'center' },
   sectionTitle: { color: authColors.primary, fontSize: 14, fontWeight: '800', marginBottom: 13, marginTop: 3 },
-  inputGroup: { marginBottom: 14 },
   label: { color: authColors.ink, fontSize: 12, fontWeight: '700', marginBottom: 7 },
   input: { backgroundColor: authColors.surface, borderColor: authColors.neutral, borderRadius: 14, borderWidth: 1, color: authColors.ink, fontSize: 14, height: 52, paddingHorizontal: 15 },
-  inputFocused: { borderColor: authColors.secondary },
-  fieldError: { color: authColors.ink, fontSize: 11, lineHeight: 15, marginTop: 5 },
   recoveryLink: { alignSelf: 'flex-end', marginBottom: 14, marginTop: -5, paddingVertical: 3 },
   recoveryMessage: { color: authColors.secondary, fontSize: 11, lineHeight: 16, marginBottom: 12 },
   locationButton: { alignSelf: 'flex-start', backgroundColor: authColors.light, borderRadius: 10, marginBottom: 15, marginTop: -7, paddingHorizontal: 13, paddingVertical: 11 },
   locationButtonText: { color: authColors.primary, fontSize: 11, fontWeight: '700' },
-  error: { color: authColors.ink, fontSize: 12, marginBottom: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: authColors.primary, borderRadius: 14, marginTop: 8, minHeight: 52, justifyContent: 'center', paddingVertical: 14 },
   primaryButtonDisabled: { opacity: 0.7 },
   primaryText: { color: authColors.white, fontSize: 14, fontWeight: '800' },
