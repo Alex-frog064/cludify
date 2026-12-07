@@ -58,10 +58,11 @@ function TabButton({ onPress, selected, tab }: { onPress: () => void; selected: 
   const translatedLabel = t(tab.label);
 
   return (
-    <View style={styles.tabShell}>
+    <View style={[styles.tabShell, selected && styles.selectedTabShell]}>
       <Pressable
         accessibilityLabel={translatedLabel}
         accessibilityRole="button"
+        accessibilityHint={selected ? 'Pestaña actual' : 'Abre esta sección'}
         accessibilityState={{ selected }}
         onPress={onPress}
         style={styles.tab}
@@ -83,11 +84,11 @@ const styles = createThemedStyles(() => StyleSheet.create({
   bar: {
     backgroundColor: colors.surface,
     borderColor: colors.line,
-    borderRadius: 30,
+    borderRadius: 24,
     borderWidth: 1,
     elevation: 8,
     flexDirection: 'row',
-    height: 74,
+    height: 72,
     marginBottom: 4,
     marginHorizontal: 12,
     padding: 6,
@@ -97,16 +98,23 @@ const styles = createThemedStyles(() => StyleSheet.create({
     shadowRadius: 12,
   },
   tabShell: { alignItems: 'stretch', flex: 1, minWidth: 0 },
+  selectedTabShell: { flex: 2 },
   tab: { alignItems: 'center', flex: 1, justifyContent: 'center', minWidth: 0, width: '100%' },
   tabContent: {
     alignItems: 'center',
-    borderRadius: 22,
+    borderRadius: 20,
     flex: 1,
+    flexDirection: 'row',
+    gap: 0,
     justifyContent: 'center',
     minWidth: 0,
-    paddingHorizontal: 2,
+    paddingHorizontal: 6,
     width: '100%',
   },
-  activeTabContent: { backgroundColor: colors.teal },
-  label: { color: colors.white, fontSize: 10, fontWeight: '700', marginTop: 2, textAlign: 'center' },
+  activeTabContent: {
+    backgroundColor: colors.teal,
+    gap: 7,
+    paddingHorizontal: 12,
+  },
+  label: { color: colors.white, flexShrink: 1, fontSize: 10, fontWeight: '700', textAlign: 'center' },
 }));
