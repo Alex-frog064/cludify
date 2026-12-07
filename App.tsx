@@ -31,6 +31,9 @@ import { Caregiver, Servicio, UserAccount } from './src/types';
 import { colors } from './src/theme';
 import { AppScreen } from './src/components/AppScreen';
 import { OfflineBanner } from './src/components/OfflineBanner';
+import { TermsAndConditionsScreen } from './src/screens/TermsAndConditionsScreen';
+import { TERMS_VERSION } from './src/legal/termsContent';
+import { useTermsConsent } from './src/hooks/useTermsConsent';
 import type { ReactNode } from 'react';
 
 type AuthMode = 'login' | 'signup';
@@ -60,6 +63,10 @@ function getFamilyTab(tab: TabKey): FamilyTabKey {
 
 function AppContent() {
   const { ready, resolvedThemeMode, language } = useAppSettings();
+  const { acceptConsent, getConsentForUser } = useTermsConsent();
+  const [pendingLegalUser, setPendingLegalUser] = useState<UserAccount | null>(null);
+  const [legalLoading, setLegalLoading] = useState(false);
+  const [legalError, setLegalError] = useState('');
   const [activeTab, setActiveTab] = useState<TabKey>('explore');
   const [selectedCaregiver, setSelectedCaregiver] = useState<Caregiver | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<SelectedPatient | null>(null);
@@ -176,11 +183,44 @@ function AppContent() {
     return () => clearTimeout(timeout);
   }, [reporterAvailable, availabilityActivatedAt, reporterApiId, reporterToken, language]);
 
-  if (!ready) {
+  const continueAfterConsent = (user: UserAccount) => {
+    setHasStarted(true);
+    setAuthMode(null);
+    if (user.role === 'caregiver') {
+      if (user.caregiverProfile) {
+        setSignedInUser(user);
+        setAvailabilityActivatedAt(user.caregiverProfile.disponible ? Date.now() : null);
+        setActiveTab('notifications');
+      } else {
+        setCaregiverSetup(user);
+      }
+      return;
+    }
+    setSignedInUser(user);
+    setActiveTab('account');
+  };
+
+  if (!ready || legalLoading) {
     return renderAppScreen(
       <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}>
         <ActivityIndicator color={colors.teal} />
       </View>,
+    );
+  }
+
+  if (pendingLegalUser) {
+    return renderAppScreen(
+      <TermsAndConditionsScreen
+        mode="onboarding"
+        onAccepted={async () => {
+          if (!pendingLegalUser.id) throw new Error('No se encontró el identificador de tu cuenta para registrar la aceptación.');
+          await acceptConsent(pendingLegalUser.id);
+          setLegalError('');
+          setPendingLegalUser(null);
+          continueAfterConsent(pendingLegalUser);
+        }}
+        storageError={legalError}
+      />,
     );
   }
 
@@ -198,21 +238,30 @@ function AppContent() {
     setAuthMode(mode);
   };
 
-  const handleAuthComplete = (user: UserAccount) => {
+  const handleAuthComplete = async (user: UserAccount) => {
     setHasStarted(true);
     setAuthMode(null);
-    if (user.role === 'caregiver') {
-      if (user.caregiverProfile) {
-        setSignedInUser(user);
-        setAvailabilityActivatedAt(user.caregiverProfile.disponible ? Date.now() : null);
-        setActiveTab('notifications');
-      } else {
-        setCaregiverSetup(user);
-      }
+    if (!user.id) {
+      showLocalizedAlert(language, 'No se pudo verificar la cuenta', 'Vuelve a iniciar sesión. Necesitamos el identificador de tu cuenta para asociar el consentimiento.');
+      setAuthMode('login');
       return;
     }
-    setSignedInUser(user);
-    setActiveTab('account');
+
+    setLegalLoading(true);
+    setLegalError('');
+    try {
+      const consent = await getConsentForUser(user.id);
+      if (consent?.version === TERMS_VERSION) {
+        continueAfterConsent(user);
+      } else {
+        setPendingLegalUser(user);
+      }
+    } catch (error) {
+      setPendingLegalUser(user);
+      setLegalError(error instanceof Error ? error.message : 'No se pudo consultar la aceptación anterior.');
+    } finally {
+      setLegalLoading(false);
+    }
   };
 
   const handleSignOut = async ({ deactivateAvailability = true }: SignOutOptions = {}) => {

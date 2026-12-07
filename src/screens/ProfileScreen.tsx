@@ -28,12 +28,16 @@ import {
 } from 'lucide-react-native';
 import { updateUsuario } from '../api/auth';
 import { ConfirmationModal } from '../components/ConfirmationModal';
+import { EmergencyDirectoryModal } from '../components/EmergencyDirectoryModal';
+import { ProfileSupportSection } from '../components/ProfileSupportSection';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
 import { ProfileImage } from '../components/ProfileImage';
 import { LocalizedText as Text } from '../components/LocalizedText';
 import { AppButton } from '../components/AppButton';
 import { FormField } from '../components/FormField';
+import { TermsAndConditionsScreen } from './TermsAndConditionsScreen';
 import { useAppSettings, type AppLanguage } from '../context/AppSettingsContext';
+import { useTermsConsent } from '../hooks/useTermsConsent';
 import { translateText } from '../i18n';
 import { colors, createThemedStyles } from '../theme';
 import type { TabKey } from '../components/BottomTabBar';
@@ -83,6 +87,9 @@ export function ProfileScreen({
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<ProfileConfirmation>(null);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [emergencyDirectoryOpen, setEmergencyDirectoryOpen] = useState(false);
+  const [legalSection, setLegalSection] = useState<'terms' | 'privacy' | null>(null);
+  const { consent, error: consentError, ready: consentReady } = useTermsConsent(user.id);
 
   const recipients = useMemo(() => user.careRecipients ?? [], [user.careRecipients]);
   const recipientNames = recipients.slice(0, 2).map((recipient) => recipient.name).filter(Boolean);
@@ -94,6 +101,7 @@ export function ProfileScreen({
 
   const closeSettings = () => {
     setPage(null);
+    setLegalSection(null);
     setNewPassword('');
     setConfirmPassword('');
     setPasswordError('');
@@ -349,13 +357,13 @@ export function ProfileScreen({
         />
       </View>
 
-      <Text style={styles.sectionTitle}>Soporte y cuenta</Text>
+      <ProfileSupportSection
+        onOpenTerms={() => setLegalSection('terms')}
+        onOpenPrivacy={() => setLegalSection('privacy')}
+        onOpenEmergency={() => setEmergencyDirectoryOpen(true)}
+        onOpenHelp={() => setPage('help')}
+      />
       <View style={styles.groupCard}>
-        <SettingsRow
-          icon={<HelpCircle color={colors.ink} size={19} strokeWidth={1.8} />}
-          title="Centro de ayuda"
-          onPress={() => setPage('help')}
-        />
         {onDeleteAccount && (
           <SettingsRow
             icon={<Trash2 color={colors.teal} size={19} strokeWidth={1.8} />}
@@ -586,7 +594,16 @@ export function ProfileScreen({
 
   const title = page ? pageTitle(page) : 'Perfil';
 
-  const screenContent = (
+  const screenContent = legalSection ? (
+    <TermsAndConditionsScreen
+      mode="readonly"
+      consent={consent}
+      consentLoading={!consentReady}
+      initialSectionId={legalSection === 'privacy' ? 'privacy' : 'scope'}
+      onBack={() => setLegalSection(null)}
+      storageError={consentError}
+    />
+  ) : (
     <>
         <View style={styles.header}>
           <Pressable
@@ -633,7 +650,15 @@ export function ProfileScreen({
   );
 
   if (embedded) {
-    return <View style={styles.container}>{screenContent}</View>;
+    return (
+      <View style={styles.container}>
+        {screenContent}
+        <EmergencyDirectoryModal
+          onClose={() => setEmergencyDirectoryOpen(false)}
+          visible={visible && emergencyDirectoryOpen}
+        />
+      </View>
+    );
   }
 
   return (
@@ -644,6 +669,10 @@ export function ProfileScreen({
     >
       <SafeAreaView edges={['top', 'bottom']} style={styles.container}>
         {screenContent}
+        <EmergencyDirectoryModal
+          onClose={() => setEmergencyDirectoryOpen(false)}
+          visible={visible && emergencyDirectoryOpen}
+        />
       </SafeAreaView>
     </Modal>
   );
