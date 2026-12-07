@@ -142,6 +142,8 @@ export type UserAccount = {
   role: AccountRole;
   photoUri?: string;
   profilePhotoUri?: string;
+  coordinates?: Coordinates;
+  location?: string;
   caregiverProfile?: CaregiverRegistration;
   caregiverSetupDraft?: CaregiverSetupDraft;
   careRecipients?: CareRecipient[];

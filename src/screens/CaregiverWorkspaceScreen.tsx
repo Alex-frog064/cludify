@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { Image } from 'expo-image';
 import { z } from 'zod';
 import { Bell, CalendarDays, ChevronRight, Clock3, LogOut, MapPin, ShieldCheck, Trash2, UserRound } from 'lucide-react-native';
@@ -17,7 +18,7 @@ import { FormNotice } from '../components/FormNotice';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { showLocalizedAlert } from '../utils/localizedAlert';
-import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, rechazarServicio, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateUsuario } from '../api/auth';
+import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getResumenPagosCuidador, getServicios, rechazarServicio, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario, type ResumenPagosCuidador } from '../api/auth';
 import { getNotificaciones, marcarNotificacionLeida } from '../api/notificaciones';
 import { profilePalette, secondaryColors as colors , createThemedStyles} from '../theme';
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
@@ -116,6 +117,14 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
   const [unansweredConsultaIds, setUnansweredConsultaIds] = useState<number[]>([]);
   const [unansweredByConsulta, setUnansweredByConsulta] = useState<Record<number, number>>({});
   const [servicios, setServicios] = useState<Servicio[]>([]);
+  const [resumenPagos, setResumenPagos] = useState<ResumenPagosCuidador | null>(null);
+
+  useEffect(() => {
+    if (!user.token) return;
+    getResumenPagosCuidador(user.token)
+      .then((data) => setResumenPagos(data))
+      .catch(() => {});
+  }, [user.token, servicios.length]);
   const [serviciosLoading, setServiciosLoading] = useState(false);
   const [servicioError, setServicioError] = useState('');
   const [servicioFilter, setServicioFilter] = useState<ServicioFilter>('todos');
@@ -156,6 +165,48 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
     specialties: (user.caregiverProfile?.specialties ?? []).join(', '),
   });
   const caregiverAvailable = !!user.caregiverProfile?.disponible;
+
+  useEffect(() => {
+    const apiId = user.caregiverProfile?.apiId;
+    if (!caregiverAvailable || !user.caregiverProfile?.verificado || !apiId || !user.token) return;
+
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | null = null;
+
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted' || cancelled) return;
+
+        subscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 30000,
+            distanceInterval: 20,
+          },
+          (pos) => {
+            if (cancelled) return;
+            updateCuidadorUbicacion(
+              apiId,
+              {
+                latitud: pos.coords.latitude,
+                longitud: pos.coords.longitude,
+                precision_metros: pos.coords.accuracy ?? undefined,
+              },
+              user.token,
+            ).catch(() => {});
+          },
+        );
+      } catch {
+        // Silencioso para no interrumpir la pantalla si el GPS falla
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [caregiverAvailable, user.caregiverProfile?.apiId, user.caregiverProfile?.verificado, user.token]);
   const hasPendingCaregiverAction = signingOut
     || profileSaving
     || verificationSaving
@@ -228,6 +279,17 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
 
     try {
       await updateCuidadorDisponible(caregiver.apiId, next, user.token);
+      if (next && user.coordinates?.latitude != null && user.coordinates?.longitude != null) {
+        await updateCuidadorUbicacion(
+          caregiver.apiId,
+          {
+            latitud: user.coordinates.latitude,
+            longitud: user.coordinates.longitude,
+            ...(user.location ? { direccion_formateada: user.location } : {}),
+          },
+          user.token,
+        ).catch(() => {});
+      }
       if (screenMounted.current) onAvailabilityChange?.(next);
     } catch (error) {
       const message = error instanceof Error
@@ -779,6 +841,23 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                 ? <ActivityIndicator color={profilePalette.primary} size="small" />
                 : <View style={[styles.switchThumb, caregiverAvailable && styles.switchThumbOn]} />}
             </Pressable>
+          </View>
+          <View style={styles.earningsCard}>
+            <View style={styles.earningsHeader}>
+              <Text style={styles.earningsTitle}>Dinero acumulado</Text>
+              <View style={styles.earningsBadge}>
+                <Text style={styles.earningsBadgeText}>Pago semanal: Martes</Text>
+              </View>
+            </View>
+            <Text style={styles.earningsAmount}>
+              ${(resumenPagos?.acumulado_por_cobrar ?? 0).toFixed(2)} MXN
+            </Text>
+            <Text style={styles.earningsMeta}>
+              Próximo corte y pago: martes {resumenPagos?.proximo_pago_fecha || 'próximo'} · {resumenPagos?.servicios_pendientes_pago ?? 0} servicio(s) por liquidar
+            </Text>
+            <Text style={styles.earningsSubmeta}>
+              Total ya liquidado: ${(resumenPagos?.total_liquidado ?? 0).toFixed(2)} MXN (95% para ti, 5% comisión)
+            </Text>
           </View>
           <View style={styles.dashboardSectionHeader}>
             <Text style={styles.dashboardSectionTitle}>Servicios próximos</Text>
@@ -1832,6 +1911,14 @@ const styles = createThemedStyles(() => StyleSheet.create({
   dashboardAvailabilityCopy: { flex: 1, paddingRight: 12 },
   dashboardAvailabilityTitle: { color: profilePalette.ink, fontSize: 13, fontWeight: '800' },
   dashboardAvailabilityHint: { color: profilePalette.secondary, fontSize: 10, lineHeight: 15, marginTop: 4 },
+  earningsCard: { backgroundColor: profilePalette.surface, borderColor: profilePalette.neutral, borderRadius: 16, borderWidth: 1, marginTop: 12, padding: 14 },
+  earningsHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  earningsTitle: { color: profilePalette.ink, fontSize: 13, fontWeight: '800' },
+  earningsBadge: { backgroundColor: profilePalette.light, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
+  earningsBadgeText: { color: profilePalette.primary, fontSize: 9, fontWeight: '800' },
+  earningsAmount: { color: profilePalette.primary, fontSize: 22, fontWeight: '900', marginTop: 6 },
+  earningsMeta: { color: profilePalette.ink, fontSize: 10, lineHeight: 15, marginTop: 4 },
+  earningsSubmeta: { color: profilePalette.secondary, fontSize: 9, lineHeight: 14, marginTop: 2 },
   dashboardSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, marginTop: 20 },
   dashboardSectionTitle: { color: profilePalette.ink, fontSize: 14, fontWeight: '800' },
   dashboardSectionAction: { color: profilePalette.primary, fontSize: 10, fontWeight: '800' },

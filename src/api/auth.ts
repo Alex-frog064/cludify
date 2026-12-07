@@ -517,3 +517,17 @@ export type PagoRecibo = {
 export function getPagoRecibo(servicioId: number, token?: string) {
   return request<PagoRecibo>(`/pagos/servicios/${servicioId}/recibo`, undefined, token, 'GET');
 }
+
+export type ResumenPagosCuidador = {
+  cuidador_id: number;
+  acumulado_por_cobrar: number;
+  total_liquidado: number;
+  servicios_pendientes_pago: number;
+  dia_pago: string;
+  proximo_pago_fecha: string;
+  comision_porcentaje: number;
+};
+
+export function getResumenPagosCuidador(token?: string) {
+  return request<ResumenPagosCuidador>('/pagos/cuidador/resumen', undefined, token, 'GET');
+}

@@ -15,6 +15,7 @@ import {
   Bell,
   CalendarDays,
   ChevronRight,
+  CreditCard,
   Globe,
   HelpCircle,
   Info,
@@ -27,11 +28,13 @@ import {
   UserRound,
 } from 'lucide-react-native';
 import { updateUsuario } from '../api/auth';
+import { eliminarMetodoPago, listarMetodosPago, type MetodoPagoTarjeta } from '../api/auth';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { EmergencyDirectoryModal } from '../components/EmergencyDirectoryModal';
 import { ProfileSupportSection } from '../components/ProfileSupportSection';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
 import { ProfileImage } from '../components/ProfileImage';
+import { PaymentMethodSheet } from '../components/PaymentMethodSheet';
 import { LocalizedText as Text } from '../components/LocalizedText';
 import { AppButton } from '../components/AppButton';
 import { FormField } from '../components/FormField';
@@ -84,6 +87,39 @@ export function ProfileScreen({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [paymentsModalVisible, setPaymentsModalVisible] = useState(false);
+  const [savedCards, setSavedCards] = useState<MetodoPagoTarjeta[]>([]);
+  const [cardsLoading, setCardsLoading] = useState(false);
+  const [cardsError, setCardsError] = useState('');
+
+  const loadSavedCards = async () => {
+    if (!user.token) return;
+    setCardsLoading(true);
+    setCardsError('');
+    try {
+      const list = await listarMetodosPago(user.token);
+      setSavedCards(Array.isArray(list) ? list : []);
+    } catch (e) {
+      setCardsError(e instanceof Error ? e.message : 'No se pudieron cargar tus tarjetas.');
+    } finally {
+      setCardsLoading(false);
+    }
+  };
+
+  const handleOpenPayments = () => {
+    setPaymentsModalVisible(true);
+    void loadSavedCards();
+  };
+
+  const handleDeleteCard = async (pmId: string) => {
+    if (!user.token) return;
+    try {
+      await eliminarMetodoPago(pmId, user.token);
+      setSavedCards((prev) => prev.filter((c) => c.id !== pmId));
+    } catch (e) {
+      setCardsError(e instanceof Error ? e.message : 'No se pudo eliminar la tarjeta.');
+    }
+  };
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<ProfileConfirmation>(null);
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -346,6 +382,11 @@ export function ProfileScreen({
               icon={<CalendarDays color={colors.ink} size={19} strokeWidth={1.8} />}
               title="Mis citas y horarios"
               onPress={() => setPage('appointments')}
+            />
+            <SettingsRow
+              icon={<CreditCard color={colors.ink} size={19} strokeWidth={1.8} />}
+              title="Métodos de pago"
+              onPress={handleOpenPayments}
             />
           </>
         )}
@@ -674,6 +715,63 @@ export function ProfileScreen({
           visible={visible && emergencyDirectoryOpen}
         />
       </SafeAreaView>
+      <Modal visible={paymentsModalVisible} animationType="slide" transparent onRequestClose={() => setPaymentsModalVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '80%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '800' }}>Métodos de pago</Text>
+              <Pressable onPress={() => setPaymentsModalVisible(false)}>
+                <Text style={{ color: colors.primary, fontSize: 14, fontWeight: '700' }}>Cerrar</Text>
+              </Pressable>
+            </View>
+            {cardsError ? (
+              <Text style={{ color: '#ef4444', fontSize: 12, marginBottom: 10 }}>{cardsError}</Text>
+            ) : null}
+            <ScrollView style={{ marginBottom: 14 }}>
+              {cardsLoading ? (
+                <Text style={{ color: colors.secondary, fontSize: 13 }}>Cargando tarjetas...</Text>
+              ) : savedCards.length === 0 ? (
+                <Text style={{ color: colors.secondary, fontSize: 13 }}>No tienes tarjetas guardadas todavía.</Text>
+              ) : (
+                savedCards.map((card) => (
+                  <View
+                    key={card.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: colors.line,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <View>
+                      <Text style={{ color: colors.ink, fontSize: 14, fontWeight: '700' }}>
+                        {String(card.marca || 'Tarjeta').toUpperCase()} •••• {card.ultimos_4}
+                      </Text>
+                      <Text style={{ color: colors.secondary, fontSize: 12 }}>
+                        Expira {card.exp_mes}/{card.exp_anio}
+                      </Text>
+                    </View>
+                    <Pressable onPress={() => { void handleDeleteCard(card.id); }} style={{ padding: 6 }}>
+                      <Trash2 color="#ef4444" size={18} />
+                    </Pressable>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+            {user.token ? (
+              <PaymentMethodSheet
+                token={user.token}
+                onError={setCardsError}
+                onAdded={() => { void loadSavedCards(); }}
+              />
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
