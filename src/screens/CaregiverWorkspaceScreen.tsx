@@ -116,6 +116,46 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       .then((data) => setResumenPagos(data))
       .catch(() => {});
   }, [user.token, servicios.length]);
+  const [serviciosLoading, setServiciosLoading] = useState(false);
+  const [servicioError, setServicioError] = useState('');
+  const [servicioFilter, setServicioFilter] = useState<ServicioFilter>('todos');
+  const [servicioSearch, setServicioSearch] = useState('');
+  const [serviceActionInProgress, setServiceActionInProgress] = useState<{ id: number; kind: ServiceActionKind } | null>(null);
+  const serviceActionInProgressRef = useRef<{ id: number; kind: ServiceActionKind } | null>(null);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileConfirmation, setProfileConfirmation] = useState<ProfileConfirmation | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const profileSavingInProgress = useRef(false);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const availabilityUpdateInProgress = useRef(false);
+  const [profilePhotoSaving, setProfilePhotoSaving] = useState(false);
+  const [locationActionBusy, setLocationActionBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutInProgress = useRef(false);
+  const screenMounted = useRef(true);
+  const [profileError, setProfileError] = useState('');
+  const profileScrollRef = useRef<ScrollViewInstance | null>(null);
+  const locationSectionOffset = useRef(0);
+  const [ineUri, setIneUri] = useState<string | null>(null);
+  const [selfieUri, setSelfieUri] = useState<string | null>(null);
+  const [verificationImagePicking, setVerificationImagePicking] = useState<'ine' | 'selfie' | null>(null);
+  const verificationImagePickingInProgress = useRef(false);
+  const [verificationSaving, setVerificationSaving] = useState(false);
+  const verificationSavingInProgress = useRef(false);
+  const [verificationError, setVerificationError] = useState('');
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({
+    name: user.name,
+    phone: user.phone,
+    identificationNumber: user.caregiverProfile?.identificationNumber ?? '',
+    rfc: user.caregiverProfile?.rfc ?? '',
+    professionalTitle: user.caregiverProfile?.professionalTitle ?? '',
+    description: user.caregiverProfile?.description ?? '',
+    yearsExperience: String(user.caregiverProfile?.yearsExperience ?? ''),
+    hourlyRate: String(user.caregiverProfile?.hourlyRate ?? ''),
+    specialties: (user.caregiverProfile?.specialties ?? []).join(', '),
+  });
+  const caregiverAvailable = !!user.caregiverProfile?.disponible;
 
   useEffect(() => {
     const apiId = user.caregiverProfile?.apiId;
@@ -158,46 +198,6 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       subscription?.remove();
     };
   }, [caregiverAvailable, user.caregiverProfile?.apiId, user.caregiverProfile?.verificado, user.token]);
-  const [serviciosLoading, setServiciosLoading] = useState(false);
-  const [servicioError, setServicioError] = useState('');
-  const [servicioFilter, setServicioFilter] = useState<ServicioFilter>('todos');
-  const [servicioSearch, setServicioSearch] = useState('');
-  const [serviceActionInProgress, setServiceActionInProgress] = useState<{ id: number; kind: ServiceActionKind } | null>(null);
-  const serviceActionInProgressRef = useRef<{ id: number; kind: ServiceActionKind } | null>(null);
-  const [profileEditing, setProfileEditing] = useState(false);
-  const [profileConfirmation, setProfileConfirmation] = useState<ProfileConfirmation | null>(null);
-  const [profileSaving, setProfileSaving] = useState(false);
-  const profileSavingInProgress = useRef(false);
-  const [availabilitySaving, setAvailabilitySaving] = useState(false);
-  const availabilityUpdateInProgress = useRef(false);
-  const [profilePhotoSaving, setProfilePhotoSaving] = useState(false);
-  const [locationActionBusy, setLocationActionBusy] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const signOutInProgress = useRef(false);
-  const screenMounted = useRef(true);
-  const [profileError, setProfileError] = useState('');
-  const profileScrollRef = useRef<ScrollViewInstance | null>(null);
-  const locationSectionOffset = useRef(0);
-  const [ineUri, setIneUri] = useState<string | null>(null);
-  const [selfieUri, setSelfieUri] = useState<string | null>(null);
-  const [verificationImagePicking, setVerificationImagePicking] = useState<'ine' | 'selfie' | null>(null);
-  const verificationImagePickingInProgress = useRef(false);
-  const [verificationSaving, setVerificationSaving] = useState(false);
-  const verificationSavingInProgress = useRef(false);
-  const [verificationError, setVerificationError] = useState('');
-  const [verificationSent, setVerificationSent] = useState(false);
-  const [profileDraft, setProfileDraft] = useState({
-    name: user.name,
-    phone: user.phone,
-    identificationNumber: user.caregiverProfile?.identificationNumber ?? '',
-    rfc: user.caregiverProfile?.rfc ?? '',
-    professionalTitle: user.caregiverProfile?.professionalTitle ?? '',
-    description: user.caregiverProfile?.description ?? '',
-    yearsExperience: String(user.caregiverProfile?.yearsExperience ?? ''),
-    hourlyRate: String(user.caregiverProfile?.hourlyRate ?? ''),
-    specialties: (user.caregiverProfile?.specialties ?? []).join(', '),
-  });
-  const caregiverAvailable = !!user.caregiverProfile?.disponible;
   const hasPendingCaregiverAction = signingOut
     || profileSaving
     || verificationSaving
