@@ -5,6 +5,7 @@ module.exports = ({ config }) => ({
     'expo-image',
     'expo-splash-screen',
     'expo-notifications',
+    './plugins/withStripeTapAndPayExclusion',
     [
       '@stripe/stripe-react-native',
       { merchantIdentifier: '' },

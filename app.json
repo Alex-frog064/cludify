@@ -3,6 +3,12 @@
     "name": "Qualify",
     "slug": "qualify",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f50a105e-7d04-4b3c-b35a-e2653a0ca6bf"
+    },
     "scheme": "qualify",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
