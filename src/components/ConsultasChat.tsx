@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, View, StyleSheet } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from './LocalizedText';
 import type { ScrollViewInstance } from 'react-native';
-import { ArrowLeft, ChevronRight, MessageCircle, Search, Send, X } from 'lucide-react-native';
+import { AlertCircle, ArrowLeft, Check, CheckCheck, ChevronRight, Clock3, MessageCircle, Search, Send, X } from 'lucide-react-native';
 
 import {
   enviarMensajeConsulta,
@@ -26,7 +26,55 @@ type Props = {
   unansweredConsultaIds?: number[];
   unansweredByConsulta?: Record<number, number>;
   onMessagesChanged?: () => void;
+  onUnreadCountChange?: (count: number) => void;
 };
+
+type LocalMessageStatus = 'sending' | 'sent' | 'read' | 'failed';
+type ChatMessage = MensajeConsulta & { localStatus?: LocalMessageStatus };
+
+function isOwnMessage(message: MensajeConsulta, currentUserId: number | undefined, viewerRole: Props['viewerRole']) {
+  return currentUserId != null
+    ? message.emisor_id === currentUserId
+    : viewerRole === 'family'
+      ? message.emisor?.rol === 'familiar'
+      : message.emisor?.rol === 'cuidador';
+}
+
+function messageStatus(message: ChatMessage): LocalMessageStatus {
+  if (message.localStatus) return message.localStatus;
+  return message.leido_en ? 'read' : 'sent';
+}
+
+function MessageStatus({ status }: { status: LocalMessageStatus }) {
+  const label = status === 'sending'
+    ? 'Enviando'
+    : status === 'failed'
+      ? 'No enviado'
+      : status === 'read'
+        ? 'Leído'
+        : 'Enviado';
+  const Icon = status === 'sending'
+    ? Clock3
+    : status === 'failed'
+      ? AlertCircle
+      : status === 'read'
+        ? CheckCheck
+        : Check;
+  const color = status === 'failed'
+    ? colors.error
+    : status === 'read'
+      ? colors.primary
+      : colors.muted;
+  return (
+    <View accessibilityLabel={label} accessibilityRole="image">
+      <Icon color={color} size={13} strokeWidth={2.2} />
+    </View>
+  );
+}
+
+function sumUnread(consultas: ConsultaCuidador[]) {
+  return consultas.reduce((total, consulta) => total + Math.max(0, Number(consulta.no_leidos ?? 0)), 0);
+}
 
 function formatTime(value?: string) {
   if (!value) return '';
@@ -108,11 +156,12 @@ export function ConsultasChat({
   unansweredConsultaIds = [],
   unansweredByConsulta,
   onMessagesChanged,
+  onUnreadCountChange,
 }: Props) {
   const isFamily = viewerRole === 'family';
   const [consultas, setConsultas] = useState<ConsultaCuidador[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [mensajes, setMensajes] = useState<MensajeConsulta[]>([]);
+  const [mensajes, setMensajes] = useState<ChatMessage[]>([]);
   const [messagesReadyFor, setMessagesReadyFor] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,6 +171,7 @@ export function ConsultasChat({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const unreadByConsultaRef = useRef(new Map<number, number>());
 
   useEffect(() => {
     if (!token) return;
@@ -131,6 +181,11 @@ export function ConsultasChat({
         const data = await getConsultas(token);
         if (!active) return;
         setConsultas(data);
+        unreadByConsultaRef.current = new Map(data.map((consulta) => [
+          consulta.consulta_id,
+          Math.max(0, Number(consulta.no_leidos ?? 0)),
+        ]));
+        onUnreadCountChange?.(sumUnread(data));
         setConsultasLoaded(true);
         setError('');
         if (activeConsultaId && data.some((item) => item.consulta_id === activeConsultaId)) {
@@ -155,7 +210,7 @@ export function ConsultasChat({
       active = false;
       clearInterval(interval);
     };
-  }, [token, activeConsultaId, onActiveConsultaChange]);
+  }, [token, activeConsultaId, onActiveConsultaChange, onUnreadCountChange]);
 
   useEffect(() => {
     if (!token || !selectedId || !consultasLoaded) return;
@@ -164,10 +219,31 @@ export function ConsultasChat({
       try {
         const data = await getMensajesConsulta(selectedId, token);
         if (!active) return;
-        setMensajes(data);
+        const fromServer: ChatMessage[] = data.map((message) => ({
+          ...message,
+          localStatus: message.leido_en ? 'read' : 'sent',
+        }));
+        const serverIds = new Set(fromServer.map((message) => message.id));
+        setMensajes((current) => [
+          ...fromServer,
+          ...current.filter((message) => message.id < 0 && !serverIds.has(message.id)),
+        ].sort((a, b) => Date.parse(a.creado_en) - Date.parse(b.creado_en)));
         setMessagesReadyFor(selectedId);
         setError('');
-        await marcarMensajesLeidos(selectedId, token).catch(() => undefined);
+        const hasUnreadIncoming = data.some((message) =>
+          !isOwnMessage(message, currentUserId, viewerRole) && !message.leido_en);
+        if (hasUnreadIncoming) {
+          try {
+            await marcarMensajesLeidos(selectedId, token);
+            unreadByConsultaRef.current.set(selectedId, 0);
+            setConsultas((current) => current.map((consulta) =>
+              consulta.consulta_id === selectedId ? { ...consulta, no_leidos: 0 } : consulta));
+            onUnreadCountChange?.([...unreadByConsultaRef.current.values()]
+              .reduce((total, unread) => total + unread, 0));
+          } catch (readError) {
+            setError(readError instanceof Error ? readError.message : 'No se pudieron marcar los mensajes como leídos.');
+          }
+        }
         const status = await getConsulta(selectedId, token).catch(() => null);
         if (!active || !status) return;
         setConsultas((current) => mergeConsulta(current, status));
@@ -184,7 +260,7 @@ export function ConsultasChat({
       active = false;
       clearInterval(interval);
     };
-  }, [selectedId, token, consultasLoaded]);
+  }, [selectedId, token, consultasLoaded, currentUserId, viewerRole, onUnreadCountChange]);
 
   useEffect(() => {
     if (mensajes.length) scrollRef.current?.scrollToEnd({ animated: false });
@@ -199,9 +275,31 @@ export function ConsultasChat({
     onActiveConsultaChange?.(null);
   };
 
+  const submitMessage = async (message: ChatMessage) => {
+    if (!token || !selectedId) return;
+    setMensajes((current) => current.map((item) =>
+      item.id === message.id ? { ...item, localStatus: 'sending' } : item));
+    setError('');
+    setSending(true);
+    try {
+      const saved = await enviarMensajeConsulta(selectedId, message.contenido, token);
+      setMensajes((current) => current.map((item) =>
+        item.id === message.id
+          ? { ...saved, localStatus: saved.leido_en ? 'read' : 'sent' }
+          : item));
+      onMessagesChanged?.();
+    } catch (e) {
+      setMensajes((current) => current.map((item) =>
+        item.id === message.id ? { ...item, localStatus: 'failed' } : item));
+      setError(e instanceof Error ? e.message : 'No se pudo enviar el mensaje. Puedes reintentarlo.');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const send = async () => {
     const contenido = draft.trim();
-    if (!contenido || !token || !selectedId) return;
+    if (!contenido || !token || !selectedId || sending) return;
     if (contenido.length > MSG_MAX_LENGTH) {
       setError(`El mensaje no puede superar ${MSG_MAX_LENGTH} caracteres.`);
       return;
@@ -210,18 +308,18 @@ export function ConsultasChat({
       setError('Tu mensaje contiene lenguaje inapropiado. Por favor, modifícalo.');
       return;
     }
-    setSending(true);
-    try {
-      const message = await enviarMensajeConsulta(selectedId, contenido, token);
-      setMensajes((current) => [...current, message]);
-      setDraft('');
-      setError('');
-      onMessagesChanged?.();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo enviar el mensaje.');
-    } finally {
-      setSending(false);
-    }
+    const optimistic: ChatMessage = {
+      id: -Date.now(),
+      consulta_id: selectedId,
+      emisor_id: currentUserId ?? 0,
+      contenido,
+      creado_en: new Date().toISOString(),
+      emisor: { id: currentUserId ?? 0, nombre: '', rol: isFamily ? 'familiar' : 'cuidador' },
+      localStatus: 'sending',
+    };
+    setMensajes((current) => [...current, optimistic]);
+    setDraft('');
+    void submitMessage(optimistic);
   };
 
   if (!token) {
@@ -459,11 +557,8 @@ export function ConsultasChat({
                 </Text>
               </View>
             ) : mensajes.map((message) => {
-              const isOwn = currentUserId
-                ? message.emisor_id === currentUserId
-                : isFamily
-                  ? message.emisor?.rol === 'familiar'
-                  : message.emisor?.rol === 'cuidador';
+              const isOwn = isOwnMessage(message, currentUserId, viewerRole);
+              const status = messageStatus(message);
               return (
                 <View key={message.id} style={[styles.messageRow, isOwn && styles.ownMessageRow]}>
                   <View style={[styles.bubble, isOwn && styles.ownBubble]}>
@@ -471,9 +566,24 @@ export function ConsultasChat({
                       <Text style={styles.senderName}>{message.emisor.nombre}</Text>
                     )}
                     <Text style={[styles.bubbleText, isOwn && styles.ownBubbleText]}>{message.contenido}</Text>
-                    <Text style={[styles.bubbleTime, isOwn && styles.ownBubbleTime]}>
-                      {formatTime(message.creado_en)}
-                    </Text>
+                    <View style={styles.messageMetaRow}>
+                      <Text style={[styles.bubbleTime, isOwn && styles.ownBubbleTime]}>
+                        {formatTime(message.creado_en)}
+                      </Text>
+                      {isOwn && <MessageStatus status={status} />}
+                    </View>
+                    {isOwn && status === 'failed' && (
+                      <Pressable
+                        accessibilityHint="Vuelve a enviar este mensaje"
+                        accessibilityLabel="Reintentar envío"
+                        accessibilityRole="button"
+                        disabled={sending}
+                        onPress={() => void submitMessage(message)}
+                        style={styles.retryMessageButton}
+                      >
+                        <Text style={styles.retryMessageText}>Reintentar</Text>
+                      </Pressable>
+                    )}
                   </View>
                 </View>
               );
@@ -668,6 +778,9 @@ const styles = createThemedStyles(() => StyleSheet.create({
   ownBubbleText: { color: colors.white },
   bubbleTime: { color: colors.muted, fontSize: 9, marginTop: 5, textAlign: 'right' },
   ownBubbleTime: { color: colors.white },
+  messageMetaRow: { alignItems: 'center', flexDirection: 'row', gap: 4, justifyContent: 'flex-end' },
+  retryMessageButton: { alignSelf: 'flex-end', justifyContent: 'center', marginTop: 5, minHeight: 28 },
+  retryMessageText: { color: colors.error, fontSize: 11, fontWeight: '700' },
   threadEmpty: {
     alignSelf: 'center',
     backgroundColor: colors.surface,

@@ -462,7 +462,7 @@ export function ProfileScreen({
         <View style={styles.pageCard}>
           <View style={styles.panelIcon}><Bell color={colors.teal} size={22} strokeWidth={1.8} /></View>
           <Text style={styles.panelTitle}>Notificaciones</Text>
-          <Text style={styles.panelDescription}>Estas preferencias se guardan en este dispositivo. La app aún no envía notificaciones push.</Text>
+          <Text style={styles.panelDescription}>Controla los avisos de cuidado, mensajes y novedades. También necesitas permitir notificaciones en los ajustes del sistema.</Text>
           <PreferenceSwitch
             label="Solicitudes y servicios"
             value={notifications.care}

@@ -64,6 +64,12 @@ export function mapServicio(value: Record<string, unknown>): Servicio {
     aceptado_por_cuidador: value.aceptado_por_cuidador == null ? null : Boolean(value.aceptado_por_cuidador),
     aceptado_familiar_en: value.aceptado_familiar_en == null ? null : String(value.aceptado_familiar_en),
     aceptado_cuidador_en: value.aceptado_cuidador_en == null ? null : String(value.aceptado_cuidador_en),
+    motivo_rechazo: value.motivo_rechazo == null ? null : String(value.motivo_rechazo),
+    stripe_payment_intent_id: value.stripe_payment_intent_id == null ? null : String(value.stripe_payment_intent_id),
+    pagado_en: value.pagado_en == null ? null : String(value.pagado_en),
+    liquidado_en: value.liquidado_en == null ? null : String(value.liquidado_en),
+    monto_plataforma: value.monto_plataforma == null ? null : Number(value.monto_plataforma),
+    monto_cuidador: value.monto_cuidador == null ? null : Number(value.monto_cuidador),
     creado_en: value.creado_en == null ? null : String(value.creado_en),
   };
 }

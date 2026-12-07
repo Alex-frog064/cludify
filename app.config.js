@@ -4,6 +4,11 @@ module.exports = ({ config }) => ({
     ...(config.plugins || []),
     'expo-image',
     'expo-splash-screen',
+    'expo-notifications',
+    [
+      '@stripe/stripe-react-native',
+      { merchantIdentifier: '' },
+    ],
     [
       'expo-location',
       {

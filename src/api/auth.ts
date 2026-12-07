@@ -1,4 +1,5 @@
 import type { Abuelo, ConsultaCuidador, MensajeConsulta, Ubicacion } from '../types';
+import { notifyPagosUnauthorized } from './pagos';
 
 const API_BASE = 'https://qualify-mo00.onrender.com/api';
 
@@ -92,11 +93,19 @@ async function parseResponse(response: Response) {
   }
 }
 
-function getErrorMessage(data: unknown) {
+function getErrorMessage(data: unknown, status?: number) {
+  const record = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const detail = typeof record.detalle === 'string' ? record.detalle : '';
+  const message = typeof record.error === 'string' ? record.error : '';
+  if (status === 401) return 'Tu sesión venció. Inicia sesión nuevamente.';
+  if (status === 403) return 'No tienes permiso para realizar esta acción.';
+  if (status === 404) return 'No se encontró el perfil o recurso solicitado.';
+  if (status === 422) return detail || message || 'Revisa los datos e inténtalo de nuevo.';
+  if (status !== undefined && status >= 500) return 'El servidor tuvo un problema. Inténtalo de nuevo en un momento.';
   if (data && typeof data === 'object' && ('message' in data || 'error' in data || 'mensaje' in data)) {
-    const record = data as Record<string, unknown>;
     return String(record.message || record.error || record.mensaje);
   }
+  if (detail) return detail;
   return 'No se pudo completar la solicitud.';
 }
 
@@ -115,7 +124,8 @@ async function request<T>(path: string, body: unknown, token?: string, method = 
     });
     const data = await parseResponse(response);
     if (!response.ok) {
-      throw new Error(getErrorMessage(data));
+      if (response.status === 401) notifyPagosUnauthorized();
+      throw new Error(getErrorMessage(data, response.status));
     }
     return data as T;
   } catch (e) {
@@ -375,11 +385,7 @@ export function deleteGeocerca(id: number, token?: string) {
 }
 
 export async function getServicios(token?: string) {
-  const response = await fetch(`${API_BASE}/servicios`, {
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  const data = await parseResponse(response);
-  if (!response.ok) throw new Error(getErrorMessage(data));
+  const data = await request<unknown>('/servicios', undefined, token, 'GET');
   return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
 }
 
@@ -397,6 +403,10 @@ export function deleteServicio(id: number, token?: string) {
 
 export function aceptarServicio(id: number, token?: string) {
   return request<Record<string, unknown>>(`/servicios/${id}/aceptar`, {}, token, 'PUT');
+}
+
+export function rechazarServicio(id: number, motivo: string, token?: string) {
+  return request<Record<string, unknown>>(`/servicios/${id}/rechazar`, { motivo }, token, 'PUT');
 }
 
 export async function getDisponibilidad(token?: string) {
@@ -452,13 +462,13 @@ export type MetodoPagoTarjeta = {
   exp_anio?: number;
 };
 
-export function getPagosConfig() {
+export function getPagosConfig(token: string) {
   return request<{
     publishableKey: string | null;
     comisionPorcentaje: number;
     stripeConfigurado: boolean;
     moneda: string;
-  }>('/pagos/config', undefined, undefined, 'GET');
+  }>('/pagos/config', undefined, token, 'GET');
 }
 
 export function crearSetupIntent(token?: string) {
@@ -486,9 +496,24 @@ export function crearPaymentIntent(servicio_id: number, payment_method_id?: stri
 }
 
 export function confirmarPago(servicio_id: number, payment_intent_id: string, token?: string) {
-  return request<{ mensaje: string; estado_pago: string }>(
+  return request<{ mensaje: string; estado_pago: string; status: string }>(
     '/pagos/confirmar',
     { servicio_id, payment_intent_id },
     token,
   );
+}
+
+export type PagoRecibo = {
+  servicio_id: number;
+  folio: string;
+  monto_total: number;
+  comision_plataforma: number;
+  monto_cuidador: number;
+  moneda: string;
+  fecha_pago: string;
+  metodo: { tipo: string; marca: string | null; ultimos_4: string | null };
+};
+
+export function getPagoRecibo(servicioId: number, token?: string) {
+  return request<PagoRecibo>(`/pagos/servicios/${servicioId}/recibo`, undefined, token, 'GET');
 }

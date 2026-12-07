@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { ActivityIndicator, Pressable, ScrollView, useWindowDimensions, View, type ScrollViewInstance, StyleSheet } from 'react-native';
 import { LocalizedText as Text } from '../components/LocalizedText';
 import { BadgeCheck, ChevronDown, ChevronRight, LogOut, MapPin, Search, Settings2, Star, Trash2, UsersRound } from 'lucide-react-native';
-import { deleteUsuario } from '../api/auth';
+import { AppButton } from '../components/AppButton';
+import { deleteUsuario, getServicios } from '../api/auth';
+import { getNotificaciones, marcarNotificacionLeida, type NotificacionApi } from '../api/notificaciones';
 import { ClientProfileSection } from '../components/ClientProfileSection';
 import { ConsultasChat } from '../components/ConsultasChat';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
@@ -16,6 +18,7 @@ import { getCurrentCoordinates } from '../utils/currentServiceLocation';
 import { filterNearbyCaregivers } from '../utils/nearbyCaregivers';
 import { loadVisibleCaregivers } from '../utils/visibleCaregivers';
 import type { NearbyCaregiver } from '../utils/nearbyCaregivers';
+import { mapServicio } from '../utils/servicio';
 
 type Props = {
   tab: FamilyTabKey;
@@ -31,14 +34,15 @@ type Props = {
   servicioRefreshKey?: number;
   activeConsultaId?: number | null;
   onActiveConsultaChange?: (id: number | null) => void;
+  onUnreadCountChange?: (count: number) => void;
 };
 
 type CaregiverSort = 'distance' | 'rating' | 'price';
 
 const copy: Record<FamilyTabKey, { title: string; subtitle: string; empty: string }> = {
   care: {
-    title: 'Cuidadores',
-    subtitle: 'Encuentra apoyo de confianza cerca de ti.',
+    title: 'Mis cuidados',
+    subtitle: 'Revisa tus solicitudes y encuentra apoyo de confianza.',
     empty: 'Aún no tienes cuidados programados.',
   },
   messages: {
@@ -63,8 +67,11 @@ export function SimpleTabScreen({
   onSaveCareRecipient,
   onDeleteCareRecipient,
   onSelectCaregiver,
+  onEditServicio,
+  servicioRefreshKey = 0,
   activeConsultaId,
   onActiveConsultaChange,
+  onUnreadCountChange,
 }: Props) {
   const { language } = useAppSettings();
   const { width: windowWidth } = useWindowDimensions();
@@ -75,6 +82,12 @@ export function SimpleTabScreen({
   const [nearbyCaregivers, setNearbyCaregivers] = useState<NearbyCaregiver[]>([]);
   const [caregiversLoading, setCaregiversLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState('');
+  const [familyServices, setFamilyServices] = useState<Servicio[]>([]);
+  const [familyNotifications, setFamilyNotifications] = useState<NotificacionApi[]>([]);
+  const [familyStatusLoading, setFamilyStatusLoading] = useState(false);
+  const [familyStatusError, setFamilyStatusError] = useState('');
+  const [familyStatusSlow, setFamilyStatusSlow] = useState(false);
+  const [familyRefreshKey, setFamilyRefreshKey] = useState(0);
   const [activeSpecialty, setActiveSpecialty] = useState('Todas');
   const [caregiverSort, setCaregiverSort] = useState<CaregiverSort>('rating');
   const [profileSettingsVisible, setProfileSettingsVisible] = useState(false);
@@ -122,6 +135,51 @@ export function SimpleTabScreen({
     const interval = setInterval(() => { void loadCaregivers(); }, 30000);
     return () => { active = false; clearInterval(interval); };
   }, [tab, token, reference, locationChecked]);
+
+  useEffect(() => {
+    if (tab !== 'care' || signedInUser?.role !== 'family' || !token) return undefined;
+    let active = true;
+    let requestInProgress = false;
+    const loadFamilyCare = async () => {
+      if (requestInProgress) return;
+      requestInProgress = true;
+      setFamilyStatusLoading(true);
+      setFamilyStatusError('');
+      setFamilyStatusSlow(false);
+      const [servicesResult, notificationsResult] = await Promise.allSettled([
+        getServicios(token),
+        getNotificaciones(token, () => {
+          if (active) setFamilyStatusSlow(true);
+        }),
+      ]);
+      if (active) {
+        const errors: string[] = [];
+        if (servicesResult.status === 'fulfilled') {
+          setFamilyServices(servicesResult.value.map(mapServicio).sort(
+            (a, b) => new Date(b.creado_en ?? b.inicio).getTime() - new Date(a.creado_en ?? a.inicio).getTime(),
+          ));
+        } else {
+          errors.push(servicesResult.reason instanceof Error ? servicesResult.reason.message : 'No se pudieron cargar tus servicios.');
+        }
+        if (notificationsResult.status === 'fulfilled') {
+          setFamilyNotifications(notificationsResult.value);
+        } else {
+          errors.push(notificationsResult.reason instanceof Error ? notificationsResult.reason.message : 'No se pudieron cargar tus avisos.');
+        }
+        setFamilyStatusError(errors.join(' '));
+        setFamilyStatusLoading(false);
+        setFamilyStatusSlow(false);
+      }
+      requestInProgress = false;
+    };
+
+    void loadFamilyCare();
+    const interval = setInterval(() => { void loadFamilyCare(); }, 30000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [tab, signedInUser?.role, token, servicioRefreshKey, familyRefreshKey]);
 
   const shownCaregivers = useMemo(
     () => token ? nearbyCaregivers : [],
@@ -201,6 +259,31 @@ export function SimpleTabScreen({
     }
   };
 
+  const openFamilyService = (serviceId: number) => {
+    const service = familyServices.find((item) => item.id === serviceId);
+    if (!service) {
+      showLocalizedAlert(language, 'Servicio no disponible', 'Actualiza la lista e inténtalo nuevamente.');
+      return;
+    }
+    onEditServicio(service);
+  };
+
+  const openFamilyNotification = (notification: NotificacionApi) => {
+    if (!notification.leida_en && token) {
+      setFamilyNotifications((current) => current.map((item) =>
+        item.id === notification.id ? { ...item, leida_en: new Date().toISOString() } : item));
+      void marcarNotificacionLeida(notification.id, token).catch((error) => {
+        setFamilyStatusError(error instanceof Error ? error.message : 'No se pudo marcar el aviso como leído.');
+      });
+    }
+    const serviceId = Number(notification.datos?.servicio_id);
+    if (Number.isInteger(serviceId) && serviceId > 0) {
+      openFamilyService(serviceId);
+      return;
+    }
+    showLocalizedAlert(language, notification.titulo, notification.cuerpo);
+  };
+
   if (tab === 'messages') {
     return (
       <ConsultasChat
@@ -209,6 +292,7 @@ export function SimpleTabScreen({
         viewerRole={signedInUser?.role ?? 'family'}
         activeConsultaId={activeConsultaId}
         onActiveConsultaChange={onActiveConsultaChange}
+        onUnreadCountChange={onUnreadCountChange}
         onExplore={() => onSelectTab('explore')}
       />
     );
@@ -258,6 +342,118 @@ export function SimpleTabScreen({
           <Text style={styles.title}>{content.title}</Text>
           <Text style={styles.subtitle}>{content.subtitle}</Text>
         </>
+      )}
+
+      {tab === 'care' && signedInUser?.role === 'family' && (
+        <View style={styles.familyCarePanel}>
+          <View style={styles.familyCareHeader}>
+            <View style={styles.familyCareHeaderCopy}>
+              <Text style={styles.familyCareTitle}>Mis servicios</Text>
+              <Text style={styles.familyCareSubtitle}>Aquí verás cuando el cuidador acepte y podrás pagar.</Text>
+            </View>
+            <Pressable
+              accessibilityLabel="Actualizar servicios y notificaciones"
+              accessibilityRole="button"
+              onPress={() => setFamilyRefreshKey((key) => key + 1)}
+              style={styles.familyRefreshButton}
+            >
+              <Text style={styles.familyRefreshText}>Actualizar</Text>
+            </Pressable>
+          </View>
+
+          {familyStatusSlow && (
+            <Text accessibilityLiveRegion="polite" style={styles.familyStatusError}>
+              Conectando con el servidor, un momento...
+            </Text>
+          )}
+          {familyStatusLoading && familyServices.length === 0 && (
+            <ActivityIndicator color={colors.teal} style={styles.familyStatusLoading} />
+          )}
+          {!!familyStatusError && (
+            <Text accessibilityRole="alert" style={styles.familyStatusError}>{familyStatusError}</Text>
+          )}
+          {!familyStatusLoading && familyServices.length === 0 && !familyStatusError && (
+            <Text style={styles.familyStatusEmpty}>
+              Aún no tienes servicios. Cuando envíes una solicitud, aparecerá aquí.
+            </Text>
+          )}
+
+          {familyServices.map((service) => {
+            const accepted = service.aceptado_por_cuidador === true;
+            const paid = service.estado_pago === 'pagado' || service.estado_pago === 'liquidado';
+            const canPay = accepted && service.estado === 'activo' && !paid;
+            const acceptanceText = service.estado === 'cancelado'
+              ? 'Solicitud cancelada'
+              : accepted
+                ? 'El cuidador aceptó la solicitud'
+                : 'Esperando respuesta del cuidador';
+            const paymentText = service.estado_pago === 'liquidado'
+              ? 'Pago liquidado'
+              : service.estado_pago === 'pagado'
+                ? 'Pagado'
+                : service.estado_pago === 'en_proceso'
+                  ? 'Pago en verificación'
+                  : 'Pendiente de pago';
+            return (
+              <View key={service.id} style={styles.familyServiceCard}>
+                <View style={styles.familyServiceTop}>
+                  <View style={styles.familyServiceCopy}>
+                    <Text style={styles.familyServiceName}>
+                      {service.abuelo_nombre ?? `Servicio #${service.id}`}
+                    </Text>
+                    <Text style={styles.familyServiceMeta}>
+                      {service.cuidador_nombre ?? `Cuidador #${service.cuidador_id}`}
+                      {service.inicio ? ` · ${new Date(service.inicio).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.familyServiceStatus, accepted ? styles.familyAccepted : styles.familyWaiting]}>
+                    {accepted ? 'Aceptado' : service.estado === 'cancelado' ? 'Cancelado' : 'Pendiente'}
+                  </Text>
+                </View>
+                <Text style={styles.familyServiceMessage}>{acceptanceText}</Text>
+                {service.motivo_rechazo ? (
+                  <Text style={styles.familyServiceError}>Motivo: {service.motivo_rechazo}</Text>
+                ) : null}
+                <View style={styles.familyServiceBottom}>
+                  <View>
+                    <Text style={styles.familyServicePaymentLabel}>Estado del pago</Text>
+                    <Text style={styles.familyServicePayment}>{paymentText}</Text>
+                  </View>
+                  <Text style={styles.familyServiceAmount}>
+                    {new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(service.total)}
+                  </Text>
+                </View>
+                <AppButton
+                  label={canPay ? (service.estado_pago === 'en_proceso' ? 'Continuar pago' : 'Pagar ahora') : 'Ver detalle'}
+                  onPress={() => onEditServicio(service)}
+                  style={styles.familyServiceAction}
+                  variant={canPay ? 'primary' : 'secondary'}
+                />
+              </View>
+            );
+          })}
+
+          <View style={styles.familyNotifications}>
+            <Text style={styles.familyCareTitle}>Avisos recientes</Text>
+            {familyNotifications.length === 0 ? (
+              <Text style={styles.familyStatusEmpty}>Te avisaremos aquí cuando acepten o actualicen una solicitud.</Text>
+            ) : familyNotifications.slice(0, 5).map((notification) => (
+              <Pressable
+                accessibilityRole="button"
+                key={notification.id}
+                onPress={() => openFamilyNotification(notification)}
+                style={styles.familyNotificationCard}
+              >
+                <View style={[styles.familyNotificationDot, notification.leida_en && styles.familyNotificationRead]} />
+                <View style={styles.familyNotificationCopy}>
+                  <Text style={styles.familyNotificationTitle}>{notification.titulo}</Text>
+                  <Text style={styles.familyNotificationBody}>{notification.cuerpo}</Text>
+                </View>
+                <ChevronRight color={colors.muted} size={19} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
       )}
 
       {tab === 'account' ? (
@@ -712,6 +908,38 @@ const styles = createThemedStyles(() => StyleSheet.create({
   emptyCard: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 18, marginTop: 25, padding: 22 },
   emptyIcon: { color: colors.teal, fontSize: 31 },
   emptyTitle: { color: colors.tealDark, fontSize: 14, fontWeight: '800', marginTop: 10, textAlign: 'center' },
+  familyCarePanel: { gap: 12, marginTop: 18 },
+  familyCareHeader: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
+  familyCareHeaderCopy: { flex: 1 },
+  familyCareTitle: { color: colors.ink, fontSize: 16, fontWeight: '800' },
+  familyCareSubtitle: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: 3 },
+  familyRefreshButton: { alignItems: 'center', borderColor: colors.line, borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
+  familyRefreshText: { color: colors.tealDark, fontSize: 11, fontWeight: '700' },
+  familyStatusLoading: { marginVertical: 10 },
+  familyStatusError: { color: colors.error, fontSize: 12, lineHeight: 17 },
+  familyStatusEmpty: { color: colors.muted, fontSize: 12, lineHeight: 18, paddingVertical: 5 },
+  familyServiceCard: { backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 16, borderWidth: 1, gap: 9, padding: 13 },
+  familyServiceTop: { alignItems: 'flex-start', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+  familyServiceCopy: { flex: 1, minWidth: 0 },
+  familyServiceName: { color: colors.ink, fontSize: 14, fontWeight: '800' },
+  familyServiceMeta: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 4 },
+  familyServiceStatus: { borderRadius: 12, fontSize: 10, fontWeight: '800', overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 5 },
+  familyAccepted: { backgroundColor: '#DCFCE7', color: '#166534' },
+  familyWaiting: { backgroundColor: '#FEF3C7', color: '#92400E' },
+  familyServiceMessage: { color: colors.ink, fontSize: 11, fontWeight: '600', lineHeight: 16 },
+  familyServiceError: { color: colors.error, fontSize: 11, lineHeight: 16 },
+  familyServiceBottom: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between' },
+  familyServicePaymentLabel: { color: colors.muted, fontSize: 9 },
+  familyServicePayment: { color: colors.ink, fontSize: 11, fontWeight: '700', marginTop: 3 },
+  familyServiceAmount: { color: colors.tealDark, fontSize: 14, fontWeight: '800' },
+  familyServiceAction: { marginTop: 2 },
+  familyNotifications: { backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 16, borderWidth: 1, gap: 9, padding: 13 },
+  familyNotificationCard: { alignItems: 'center', borderTopColor: colors.line, borderTopWidth: 1, flexDirection: 'row', gap: 10, minHeight: 58, paddingTop: 8 },
+  familyNotificationDot: { backgroundColor: colors.teal, borderRadius: 5, height: 9, width: 9 },
+  familyNotificationRead: { backgroundColor: colors.line },
+  familyNotificationCopy: { flex: 1, minWidth: 0 },
+  familyNotificationTitle: { color: colors.ink, fontSize: 11, fontWeight: '800' },
+  familyNotificationBody: { color: colors.muted, fontSize: 10, lineHeight: 14, marginTop: 3 },
   searchDirectory: { marginTop: 19 },
   specialtyFilters: { marginHorizontal: -2 },
   specialtyChip: { backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 17, borderWidth: 1, marginRight: 8, minHeight: 34, justifyContent: 'center', paddingHorizontal: 13 },

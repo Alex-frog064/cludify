@@ -96,7 +96,7 @@ export type CareRecipient = {
 };
 
 export type ServicioEstado = 'activo' | 'completado' | 'cancelado' | string;
-export type ServicioEstadoPago = 'pendiente' | 'pagado' | string;
+export type ServicioEstadoPago = 'pendiente' | 'en_proceso' | 'pagado' | 'liquidado' | 'cancelado' | 'reembolsado' | string;
 
 export type Servicio = {
   id: number;
@@ -116,6 +116,12 @@ export type Servicio = {
   aceptado_por_cuidador?: boolean | null;
   aceptado_familiar_en?: string | null;
   aceptado_cuidador_en?: string | null;
+  motivo_rechazo?: string | null;
+  stripe_payment_intent_id?: string | null;
+  pagado_en?: string | null;
+  liquidado_en?: string | null;
+  monto_plataforma?: number | null;
+  monto_cuidador?: number | null;
   creado_en?: string | null;
 };
 

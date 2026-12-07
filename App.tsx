@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import {
@@ -26,8 +27,12 @@ import { CaregiverOnboardingScreen } from './src/screens/CaregiverOnboardingScre
 import { ServiceRequestScreen } from './src/screens/ServiceRequestScreen';
 import { CaregiverWorkspaceScreen } from './src/screens/CaregiverWorkspaceScreen';
 import { BottomTabBar, CaregiverTabKey, FamilyTabKey, TabKey } from './src/components/BottomTabBar';
-import { createCuidador, createUbicacionTiempoReal, getAbuelos, getCuidadores, getServicios, iniciarConsulta, subirFotoCuidador, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario } from './src/api/auth';
+import { createCuidador, createUbicacionTiempoReal, getAbuelos, getConsultas, getCuidadores, getServicios, iniciarConsulta, subirFotoCuidador, updateCuidadorDisponible, updateCuidadorUbicacion, updateUsuario } from './src/api/auth';
+import { setPagosUnauthorizedHandler } from './src/api/pagos';
+import { eliminarTokenPush, registrarTokenPush } from './src/api/notificaciones';
+import { registerForPushNotifications } from './src/utils/pushNotifications';
 import { Caregiver, Servicio, UserAccount } from './src/types';
+import { mapServicio } from './src/utils/servicio';
 import { colors } from './src/theme';
 import { AppScreen } from './src/components/AppScreen';
 import { OfflineBanner } from './src/components/OfflineBanner';
@@ -40,6 +45,17 @@ type AuthMode = 'login' | 'signup';
 type SignOutOptions = { deactivateAvailability?: boolean };
 
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
+
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 if (Platform.OS !== 'web') {
   void SplashScreen.preventAutoHideAsync();
@@ -62,7 +78,7 @@ function getFamilyTab(tab: TabKey): FamilyTabKey {
 }
 
 function AppContent() {
-  const { ready, resolvedThemeMode, language } = useAppSettings();
+  const { ready, resolvedThemeMode, language, notifications } = useAppSettings();
   const { acceptConsent, getConsentForUser } = useTermsConsent();
   const [pendingLegalUser, setPendingLegalUser] = useState<UserAccount | null>(null);
   const [legalLoading, setLegalLoading] = useState(false);
@@ -78,9 +94,112 @@ function AppContent() {
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [hasStarted, setHasStarted] = useState(false);
   const [signedInUser, setSignedInUser] = useState<UserAccount | null>(null);
+  const pushTokenRef = useRef<string | null>(null);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [caregiverSetup, setCaregiverSetup] = useState<UserAccount | null>(null);
   const [availabilityActivatedAt, setAvailabilityActivatedAt] = useState<number | null>(null);
   const [signOutInProgress, setSignOutInProgress] = useState(false);
+  const handleUnreadCountChange = useCallback((count: number) => {
+    setUnreadMessageCount(Math.max(0, count));
+  }, []);
+
+  useEffect(() => {
+    const user = signedInUser;
+    if (!user?.token || Platform.OS === 'web') return undefined;
+    let active = true;
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      Notifications.clearLastNotificationResponse();
+      if (user.role === 'caregiver') {
+        setActiveTab('notifications');
+        return;
+      }
+
+      setActiveTab('care');
+      const serviceId = Number(response.notification.request.content.data?.servicio_id);
+      if (!Number.isInteger(serviceId) || serviceId < 1) return;
+      void getServicios(user.token).then((rows) => {
+        const service = rows.map(mapServicio).find((item) => item.id === serviceId);
+        if (active && service) setEditingServicio(service);
+      }).catch((error) => {
+        if (active) console.warn('No se pudo abrir el servicio desde la notificación.', error);
+      });
+    };
+    handleNotificationResponse(Notifications.getLastNotificationResponse());
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
+
+    void registerForPushNotifications()
+      .then((pushToken) => {
+        if (active && pushToken && user.token) {
+          pushTokenRef.current = pushToken;
+          const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+          return registrarTokenPush(pushToken, platform, user.token, notifications);
+        }
+        return undefined;
+      })
+      .catch(() => {
+        if (active) console.warn('No se pudo registrar este dispositivo para notificaciones push.');
+      });
+
+    return () => {
+      active = false;
+      responseSubscription.remove();
+    };
+  }, [notifications, signedInUser?.token, signedInUser?.role]);
+
+  useEffect(() => {
+    const token = signedInUser?.token;
+    if (!token) {
+      return;
+    }
+
+    let active = true;
+    let requestInProgress = false;
+    const refreshUnreadCount = async () => {
+      if (requestInProgress || AppState.currentState === 'background') return;
+      requestInProgress = true;
+      try {
+        const consultations = await getConsultas(token);
+        if (active) handleUnreadCountChange(
+          consultations.reduce((total, consultation) =>
+            total + Math.max(0, Number(consultation.no_leidos ?? 0)), 0),
+        );
+      } catch (error) {
+        if (active) console.warn('No se pudo actualizar el contador de mensajes sin leer.', error);
+      } finally {
+        requestInProgress = false;
+      }
+    };
+
+    void refreshUnreadCount();
+    const interval = setInterval(() => { void refreshUnreadCount(); }, 20000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshUnreadCount();
+    });
+    return () => {
+      active = false;
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [handleUnreadCountChange, signedInUser?.token]);
+
+  useEffect(() => {
+    setPagosUnauthorizedHandler(() => {
+      setSignedInUser(null);
+      setCaregiverSetup(null);
+      setAvailabilityActivatedAt(null);
+      setAuthMode('login');
+      setHasStarted(true);
+      setActiveTab('explore');
+      setSelectedCaregiver(null);
+      setSelectedPatient(null);
+      setServiceRequestCaregiver(null);
+      setEditingServicio(null);
+      setActiveConsultaId(null);
+      setUnreadMessageCount(0);
+    });
+    return () => setPagosUnauthorizedHandler(undefined);
+  }, []);
 
   const reporterApiId = signedInUser?.caregiverProfile?.apiId;
   const reporterToken = signedInUser?.token;
@@ -269,6 +388,14 @@ function AppContent() {
     const userToSignOut = signedInUser;
     setSignOutInProgress(true);
     setSignedInUser(null);
+    setUnreadMessageCount(0);
+    const pushToken = pushTokenRef.current;
+    pushTokenRef.current = null;
+    if (pushToken && userToSignOut?.token) {
+      void eliminarTokenPush(pushToken, userToSignOut.token).catch((error) => {
+        console.warn('No se pudo desvincular el token push al cerrar sesión.', error);
+      });
+    }
     let availabilityError: unknown;
     try {
       const caregiver = userToSignOut?.role === 'caregiver' ? userToSignOut.caregiverProfile : undefined;
@@ -513,7 +640,9 @@ function AppContent() {
       <ServiceRequestScreen
         servicio={editingServicio}
         token={signedInUser?.token ?? ''}
+        readOnly
         onBack={() => setEditingServicio(null)}
+        onPaymentUpdated={() => setServicioRefreshKey((key) => key + 1)}
         onCreated={() => {
           setEditingServicio(null);
           setServicioRefreshKey((key) => key + 1);
@@ -530,6 +659,11 @@ function AppContent() {
         caregiver={serviceRequestCaregiver}
         token={signedInUser?.token ?? ''}
         onBack={() => setServiceRequestCaregiver(null)}
+        onRegisterAbuelo={() => {
+          setServiceRequestCaregiver(null);
+          setSelectedCaregiver(null);
+          setActiveTab('account');
+        }}
         onCreated={() => {
           setServiceRequestCaregiver(null);
           setSelectedCaregiver(null);
@@ -568,6 +702,7 @@ function AppContent() {
             onOpenPaciente={openPatientProfile}
             onOpenClient={handleOpenClientProfile}
             activeUntil={availabilityActivatedAt ? availabilityActivatedAt + ACTIVE_WINDOW_MS : null}
+            onUnreadCountChange={handleUnreadCountChange}
             onAvailabilityChange={(disponible) => setAvailabilityActivatedAt(disponible ? Date.now() : null)}
             onSaveLocation={async (serviceLocation, serviceCoordinates) => {
               const apiId = signedInUser.caregiverProfile?.apiId;
@@ -601,6 +736,7 @@ function AppContent() {
             servicioRefreshKey={servicioRefreshKey}
             activeConsultaId={activeConsultaId}
             onActiveConsultaChange={setActiveConsultaId}
+            onUnreadCountChange={handleUnreadCountChange}
             onOpenAuth={openAuth}
             onSignOut={handleSignOut}
             onUpdateUser={setSignedInUser}
@@ -628,7 +764,12 @@ function AppContent() {
             }}
           />
         )}
-        <BottomTabBar role={signedInUser?.role} activeTab={activeTab} onSelectTab={setActiveTab} />
+        <BottomTabBar
+          role={signedInUser?.role}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          unreadCount={unreadMessageCount}
+        />
       </View>
     </AppScreen>
   );

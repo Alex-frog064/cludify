@@ -3,6 +3,7 @@
     "name": "Qualify",
     "slug": "qualify",
     "version": "1.0.0",
+    "scheme": "qualify",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

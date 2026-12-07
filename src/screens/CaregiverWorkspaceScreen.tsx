@@ -11,12 +11,14 @@ import { ConfirmationModal } from '../components/ConfirmationModal';
 import { ConsultasChat } from '../components/ConsultasChat';
 import { EditableProfileAvatar } from '../components/EditableProfileAvatar';
 import { PaymentProgressBar } from '../components/PaymentProgressBar';
+import { CaregiverEarningsScreen } from './CaregiverEarningsScreen';
 import { FormField } from '../components/FormField';
 import { FormNotice } from '../components/FormNotice';
 import { OpenStreetMapView } from '../components/OpenStreetMapView';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { showLocalizedAlert } from '../utils/localizedAlert';
-import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateServicio, updateUsuario } from '../api/auth';
+import { aceptarServicio, deleteCuidador, deleteServicio, deleteUsuario, getAbuelos, getConsultas, getCuidadores, getMensajesConsulta, getServicios, rechazarServicio, subirDocumentosVerificacion, subirFotoCuidador, updateCuidador, updateCuidadorDisponible, updateUsuario } from '../api/auth';
+import { getNotificaciones, marcarNotificacionLeida } from '../api/notificaciones';
 import { profilePalette, secondaryColors as colors , createThemedStyles} from '../theme';
 import { getCurrentServiceLocation } from '../utils/currentServiceLocation';
 import { mapServicio, matchesServicioFilter, matchesServicioSearch, servicioFilters, ServicioFilter } from '../utils/servicio';
@@ -44,11 +46,14 @@ type Props = {
   onOpenClient: (familiarId: number, familiarNombre: string, consultaId: number) => void;
   activeUntil?: number | null;
   onAvailabilityChange?: (disponible: boolean) => void;
+  onUnreadCountChange?: (count: number) => void;
 };
 
 type NotificationCategory = 'Todas' | 'Cuenta' | 'Mensajes' | 'Servicios';
 type NotificationItem = {
   id: string;
+  serverId?: number;
+  readAt?: string | null;
   category: Exclude<NotificationCategory, 'Todas'>;
   icon: string;
   title: string;
@@ -95,14 +100,18 @@ function formatServiceDate(value?: string | null) {
   return date.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocation, onUpdateUser, onSignOut, onOpenConsulta, onOpenPaciente, onOpenClient, activeUntil, onAvailabilityChange }: Props) {
+export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocation, onUpdateUser, onSignOut, onOpenConsulta, onOpenPaciente, onOpenClient, activeUntil, onAvailabilityChange, onUnreadCountChange }: Props) {
   const { language } = useAppSettings();
   const [selectedCategory, setSelectedCategory] = useState<NotificationCategory>('Todas');
   const [readNotifications, setReadNotifications] = useState<string[]>([]);
   const [realNotifications, setRealNotifications] = useState<NotificationItem[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
+  const [notificationsSlow, setNotificationsSlow] = useState(false);
   const [notificationsRefreshKey, setNotificationsRefreshKey] = useState(0);
+  const [rejectingServiceId, setRejectingServiceId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [earningsVisible, setEarningsVisible] = useState(false);
   const [unansweredCount, setUnansweredCount] = useState(0);
   const [unansweredConsultaIds, setUnansweredConsultaIds] = useState<number[]>([]);
   const [unansweredByConsulta, setUnansweredByConsulta] = useState<Record<number, number>>({});
@@ -500,15 +509,20 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
 
   useEffect(() => {
     if ((tab !== 'notifications' && tab !== 'messages') || !user.token) return;
+    const token = user.token;
     let active = true;
     const load = async () => {
       setNotificationsLoading(true);
       setNotificationsError('');
+      setNotificationsSlow(false);
       try {
-        const [consultas, abuelos, servicios] = await Promise.all([
-          getConsultas(user.token),
-          getAbuelos(user.token).catch(() => [] as Record<string, unknown>[]),
-          getServicios(user.token).catch(() => [] as Record<string, unknown>[]),
+        const [consultas, abuelos, servicios, persistedNotifications] = await Promise.all([
+          getConsultas(token),
+          getAbuelos(token).catch(() => [] as Record<string, unknown>[]),
+          getServicios(token).catch(() => [] as Record<string, unknown>[]),
+          getNotificaciones(token, () => {
+            if (active) setNotificationsSlow(true);
+          }),
         ]);
         const patientNames = new Map<number, string>();
         abuelos.forEach((item) => {
@@ -521,7 +535,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           const consultaId = Number(consulta.consulta_id);
           if (!consultaId) return;
           try {
-            const mensajes = await getMensajesConsulta(consultaId, user.token);
+            const mensajes = await getMensajesConsulta(consultaId, token);
             const pending = user.id == null ? 0 : countUnanswered(mensajes, user.id);
             if (pending > 0) {
               pendingByConsulta[consultaId] = pending;
@@ -586,8 +600,28 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
             });
           });
 
+        const persistedItems = persistedNotifications.map((notification): NotificationItem => ({
+          id: `server-${notification.id}`,
+          serverId: notification.id,
+          readAt: notification.leida_en,
+          category: notification.tipo.startsWith('mensaje') ? 'Mensajes' : 'Servicios',
+          icon: notification.tipo === 'pago_recibido' ? '$' : notification.tipo === 'servicio_aceptado' ? '✓' : '▣',
+          title: notification.titulo,
+          body: notification.cuerpo,
+          time: relativeTime(notification.creado_en),
+          target: 'clients',
+        }));
+        const notifiedServiceIds = new Set(
+          persistedNotifications
+            .map((notification) => Number(notification.datos?.servicio_id))
+            .filter((id) => Number.isInteger(id) && id > 0),
+        );
+        const localItems = items.filter((item) =>
+          !item.id.startsWith('servicio-') || !notifiedServiceIds.has(Number(item.id.slice('servicio-'.length))),
+        );
+
         if (active) {
-          setRealNotifications(items);
+          setRealNotifications([...persistedItems, ...localItems]);
           setUnansweredCount(pendingTotal);
           setUnansweredConsultaIds(Object.keys(pendingByConsulta).map(Number));
           setUnansweredByConsulta(pendingByConsulta);
@@ -595,7 +629,10 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
       } catch (e) {
         if (active) setNotificationsError(e instanceof Error ? e.message : 'No se pudieron cargar tus avisos.');
       } finally {
-        if (active) setNotificationsLoading(false);
+        if (active) {
+          setNotificationsLoading(false);
+          setNotificationsSlow(false);
+        }
       }
     };
     void load();
@@ -636,14 +673,21 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
   });
 
   const rejectServicioRequest = (id: number) => runServiceAction(id, 'reject', async () => {
+    const motivo = rejectReason.trim();
+    if (!motivo) {
+      setServicioError('Escribe brevemente por qué no puedes aceptar esta solicitud.');
+      return;
+    }
     setServicioError('');
     try {
-      await updateServicio(id, { estado: 'cancelado' }, user.token);
+      await rechazarServicio(id, motivo, user.token);
       if (!screenMounted.current) return;
       await loadServicios();
       if (!screenMounted.current) return;
+      setRejectingServiceId(null);
+      setRejectReason('');
       setNotificationsRefreshKey((key) => key + 1);
-      showLocalizedAlert(language, 'Servicio rechazado', 'La solicitud quedó cancelada.');
+      showLocalizedAlert(language, 'Solicitud rechazada', 'El familiar recibirá una notificación con el estado de su solicitud.');
     } catch (e) {
       if (screenMounted.current) setServicioError(e instanceof Error ? e.message : 'No se pudo rechazar el servicio.');
     }
@@ -692,6 +736,17 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
             </View>
             <View style={styles.countBadge}><Text style={styles.countText}>{realNotifications.length}</Text></View>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setEarningsVisible(true)}
+            style={styles.earningsEntry}
+          >
+            <View style={styles.earningsEntryCopy}>
+              <Text style={styles.earningsEntryTitle}>Mis ganancias</Text>
+              <Text style={styles.earningsEntrySubtitle}>Consulta tu saldo, pagos e historial</Text>
+            </View>
+            <ChevronRight color={colors.tealDark} size={20} />
+          </Pressable>
           <View style={styles.dashboardAvailabilityCard}>
             <View style={styles.dashboardAvailabilityCopy}>
               <Text style={styles.dashboardAvailabilityTitle}>
@@ -782,6 +837,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           </ScrollView>
           <Text style={styles.sectionEyebrow}>RECIENTES</Text>
           {notificationsLoading ? <ActivityIndicator color={colors.tealDark} style={{ marginTop: 12 }} /> : null}
+          {notificationsSlow ? <Text accessibilityLiveRegion="polite" style={styles.locationError}>Conectando con el servidor, un momento...</Text> : null}
           {!!notificationsError && <Text style={styles.locationError}>{notificationsError}</Text>}
           {!notificationsLoading && realNotifications.length === 0 && (
             <Text style={styles.demoNote}>Todavía no hay avisos para mostrar.</Text>
@@ -789,13 +845,18 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           {realNotifications
             .filter((item) => selectedCategory === 'Todas' || item.category === selectedCategory)
             .map((item) => {
-              const isRead = readNotifications.includes(item.id);
+              const isRead = !!item.readAt || readNotifications.includes(item.id);
               return (
                 <Pressable
                   accessibilityRole="button"
                   key={item.id}
                   onPress={() => {
                     setReadNotifications((current) => current.includes(item.id) ? current : [...current, item.id]);
+                    if (item.serverId && !item.readAt && user.token) {
+                      void marcarNotificacionLeida(item.serverId, user.token).catch(() => {
+                        console.warn('No se pudo actualizar el estado de lectura de la notificación.');
+                      });
+                    }
                     if (item.consultaId) onOpenConsulta(item.consultaId);
                     else if (item.abueloId) onOpenPaciente(item.abueloId, item.familiarNombre);
                     else onSelectTab(item.target);
@@ -829,6 +890,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           unansweredConsultaIds={unansweredConsultaIds}
           unansweredByConsulta={unansweredByConsulta}
           onMessagesChanged={() => setNotificationsRefreshKey((key) => key + 1)}
+          onUnreadCountChange={onUnreadCountChange}
         />
       )}
 
@@ -890,7 +952,11 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
                   <Pressable
                     accessibilityRole="button"
                     disabled={serviceActionInProgress !== null}
-                    onPress={() => { void rejectServicioRequest(s.id); }}
+                    onPress={() => {
+                      setRejectingServiceId(s.id);
+                      setRejectReason('');
+                      setServicioError('');
+                    }}
                     style={[styles.rejectButton, serviceActionInProgress && styles.actionDisabled]}
                   >
                     {serviceActionInProgress?.id === s.id && serviceActionInProgress.kind === 'reject'
@@ -1347,6 +1413,63 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
           />
         </ScrollView>
       )}
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setEarningsVisible(false)}
+        presentationStyle="fullScreen"
+        visible={earningsVisible}
+      >
+        <CaregiverEarningsScreen
+          active={earningsVisible}
+          onBack={() => setEarningsVisible(false)}
+          user={user}
+        />
+      </Modal>
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setRejectingServiceId(null)}
+        transparent
+        visible={rejectingServiceId !== null}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.rejectModalBackdrop}>
+          <View accessibilityViewIsModal style={styles.rejectModalCard}>
+            <Text style={styles.rejectModalTitle}>Rechazar solicitud</Text>
+            <Text style={styles.rejectModalCopy}>El familiar recibirá el aviso. No incluyas información médica en este motivo.</Text>
+            <TextInput
+              accessibilityLabel="Motivo de rechazo"
+              maxLength={500}
+              multiline
+              onChangeText={setRejectReason}
+              placeholder="Escribe el motivo"
+              placeholderTextColor={colors.muted}
+              style={styles.rejectReasonInput}
+              value={rejectReason}
+            />
+            <View style={styles.rejectModalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={serviceActionInProgress !== null}
+                onPress={() => setRejectingServiceId(null)}
+                style={styles.rejectModalCancel}
+              >
+                <Text style={styles.rejectModalCancelText}>Cancelar</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={serviceActionInProgress !== null || !rejectReason.trim()}
+                onPress={() => {
+                  if (rejectingServiceId !== null) void rejectServicioRequest(rejectingServiceId);
+                }}
+                style={[styles.rejectModalConfirm, (serviceActionInProgress !== null || !rejectReason.trim()) && styles.actionDisabled]}
+              >
+                {serviceActionInProgress?.kind === 'reject'
+                  ? <ActivityIndicator color={colors.white} size="small" />
+                  : <Text style={styles.rejectModalConfirmText}>Confirmar rechazo</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -1555,6 +1678,10 @@ const styles = createThemedStyles(() => StyleSheet.create({
   profileAvailabilityTitle: { color: caregiverProfileColors.ink, fontSize: 11, fontWeight: '800' },
   profileAvailabilityHint: { color: caregiverProfileColors.secondary, fontSize: 9, lineHeight: 13, marginTop: 3 },
   summaryCard: { alignItems: 'center', backgroundColor: colors.tealPale, borderRadius: 16, flexDirection: 'row', marginTop: 19, padding: 14 },
+  earningsEntry: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, minHeight: 64, paddingHorizontal: 15, paddingVertical: 11 },
+  earningsEntryCopy: { flex: 1 },
+  earningsEntryTitle: { color: colors.tealDark, fontSize: 13, fontWeight: '800' },
+  earningsEntrySubtitle: { color: colors.muted, fontSize: 11, marginTop: 4 },
   summaryIcon: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 22, height: 44, justifyContent: 'center', width: 44 },
   summaryIconText: { color: colors.tealDark, fontSize: 23 },
   summaryCopy: { flex: 1, marginLeft: 11 },
@@ -1583,6 +1710,16 @@ const styles = createThemedStyles(() => StyleSheet.create({
   unreadDot: { backgroundColor: colors.teal, borderRadius: 4, height: 7, marginLeft: 5, width: 7 },
   notificationBody: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 5 },
   notificationMeta: { color: colors.tealDark, fontSize: 9, fontWeight: '600', marginTop: 7 },
+  rejectModalBackdrop: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.42)', flex: 1, justifyContent: 'center', padding: 20 },
+  rejectModalCard: { backgroundColor: colors.surface, borderRadius: 22, maxWidth: 460, padding: 22, width: '100%' },
+  rejectModalTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
+  rejectModalCopy: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
+  rejectReasonInput: { backgroundColor: colors.canvas, borderColor: colors.line, borderRadius: 13, borderWidth: 1, color: colors.ink, minHeight: 100, padding: 12, textAlignVertical: 'top', marginTop: 16 },
+  rejectModalActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  rejectModalCancel: { alignItems: 'center', borderRadius: 12, flex: 1, justifyContent: 'center', minHeight: 48 },
+  rejectModalCancelText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  rejectModalConfirm: { alignItems: 'center', backgroundColor: colors.teal, borderRadius: 12, flex: 1, justifyContent: 'center', minHeight: 48, paddingHorizontal: 10 },
+  rejectModalConfirmText: { color: colors.white, fontSize: 12, fontWeight: '800', textAlign: 'center' },
   demoNote: { color: colors.muted, fontSize: 9, lineHeight: 14, marginTop: 13, textAlign: 'center' },
   conversationCard: { alignItems: 'center', backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 14 },
   conversationCopy: { flex: 1, marginLeft: 11 },

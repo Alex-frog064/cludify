@@ -219,7 +219,7 @@ const english: Record<string, string> = {
   'La contraseña debe tener al menos 8 caracteres.': 'The password must be at least 8 characters long.',
   'Las contraseñas no coinciden.': 'The passwords do not match.',
   'No se pudo actualizar la contraseña.': 'The password could not be updated.',
-  'Estas preferencias se guardan en este dispositivo. La app aún no envía notificaciones push.': 'These preferences are saved on this device. The app does not send push notifications yet.',
+  'Controla los avisos de cuidado, mensajes y novedades. También necesitas permitir notificaciones en los ajustes del sistema.': 'Control care, messages, and update alerts here. You also need to allow notifications in your system settings.',
   'Solicitudes y servicios': 'Requests and services',
   'Novedades de la cuenta': 'Account updates',
   'El idioma seleccionado se aplica a los textos de la aplicación y se guarda en este dispositivo.': 'Your language selection is applied throughout the app and saved on this device.',
