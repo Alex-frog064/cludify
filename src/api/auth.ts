@@ -492,3 +492,17 @@ export function confirmarPago(servicio_id: number, payment_intent_id: string, to
     token,
   );
 }
+
+export type ResumenPagosCuidador = {
+  cuidador_id: number;
+  acumulado_por_cobrar: number;
+  total_liquidado: number;
+  servicios_pendientes_pago: number;
+  dia_pago: string;
+  proximo_pago_fecha: string;
+  comision_porcentaje: number;
+};
+
+export function getResumenPagosCuidador(token?: string) {
+  return request<ResumenPagosCuidador>('/pagos/cuidador/resumen', undefined, token, 'GET');
+}
