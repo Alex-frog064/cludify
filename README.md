@@ -2,7 +2,8 @@
 
 <h1>Qualify</h1>
 
-<p><strong>Plataforma móvil para conectar familias con cuidadores de personas mayores</strong></p>
+<p><strong>Plataforma para conectar familias con cuidadores de personas mayores</strong></p>
+<p><sub>Aplicación móvil multiplataforma · API REST · Panel de administración web</sub></p>
 
 <p>
   <img src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo SDK 58">
@@ -21,6 +22,7 @@
 <p>
   <a href="https://github.com/Alex-frog064/cludify.git"><img src="https://img.shields.io/badge/Repositorio-App%20m%C3%B3vil-181717?style=for-the-badge&logo=github&logoColor=white" alt="Repositorio de la app móvil"></a>
   <a href="https://github.com/AdrianXD20/qualify.git"><img src="https://img.shields.io/badge/Repositorio-Backend%20API-181717?style=for-the-badge&logo=github&logoColor=white" alt="Repositorio del backend"></a>
+  <a href="https://cludifyadmin.vercel.app/"><img src="https://img.shields.io/badge/Panel-Administraci%C3%B3n-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Panel de administración"></a>
   <a href="https://expo.dev/accounts/frenksxr/projects/qualify/builds/040017f7-22ce-47a6-86fd-452567c42fcb"><img src="https://img.shields.io/badge/Build-EAS-4630EB?style=for-the-badge&logo=expo&logoColor=white" alt="Build en EAS"></a>
 </p>
 
@@ -28,9 +30,19 @@
 
 ---
 
-**Qualify** es una aplicación móvil multiplataforma, desarrollada con Expo, React Native y TypeScript, que conecta a familias con cuidadores de personas mayores. Permite explorar perfiles y zonas de servicio, gestionar solicitudes de cuidado, mantener la información de perfil y comunicarse con el cuidador dentro de un flujo integrado.
+**Qualify** conecta a familias con cuidadores de personas mayores. Permite explorar perfiles y zonas de servicio, gestionar solicitudes de cuidado, mantener la información de perfil y comunicarse con el cuidador dentro de un flujo integrado. El ecosistema se compone de **tres piezas**: la app móvil (Expo / React Native), el backend (API REST) y un **panel web de administración** para supervisar ambas áreas del sistema.
 
-Este repositorio contiene el **cliente móvil**. El backend (API REST) vive en un repositorio independiente; ambos se describen en la sección [Repositorios del proyecto](#repositorios-del-proyecto).
+> Este repositorio contiene el **cliente móvil**. El backend y el panel de administración se describen en [Ecosistema Qualify](#ecosistema-qualify).
+
+## Accesos rápidos
+
+| Recurso | Enlace |
+| --- | --- |
+| 📱 App móvil (este repositorio) | [Alex-frog064/cludify](https://github.com/Alex-frog064/cludify.git) |
+| ⚙️ Backend / API | [AdrianXD20/qualify](https://github.com/AdrianXD20/qualify.git) |
+| 🛡️ Panel de administración | [cludifyadmin.vercel.app](https://cludifyadmin.vercel.app/) |
+| 🌐 API en producción | `https://qualify-mo00.onrender.com/api` |
+| 📦 Build en EAS | [Ver compilación](https://expo.dev/accounts/frenksxr/projects/qualify/builds/040017f7-22ce-47a6-86fd-452567c42fcb) |
 
 ---
 
@@ -38,26 +50,28 @@ Este repositorio contiene el **cliente móvil**. El backend (API REST) vive en u
 
 1. [Visión general](#visión-general)
 2. [Problema que resuelve](#problema-que-resuelve)
-3. [Público objetivo](#público-objetivo)
-4. [Funcionalidades clave](#funcionalidades-clave)
-5. [Repositorios del proyecto](#repositorios-del-proyecto)
-6. [Stack tecnológico](#stack-tecnológico)
-7. [Arquitectura](#arquitectura)
-8. [Estructura de carpetas](#estructura-de-carpetas)
-9. [Instalación y ejecución local](#instalación-y-ejecución-local)
-10. [Configuración](#configuración)
-11. [Comunicación con el backend (API y networking)](#comunicación-con-el-backend-api-y-networking)
-12. [Almacenamiento y datos](#almacenamiento-y-datos)
-13. [Permisos](#permisos)
-14. [Seguridad](#seguridad)
-15. [Testing](#testing)
-16. [Estado de implementación](#estado-de-implementación)
-17. [Versionado y liberación](#versionado-y-liberación)
-18. [Distribución](#distribución)
-19. [Hoja de ruta pendiente](#hoja-de-ruta-pendiente)
-20. [Licencia](#licencia)
-21. [Contribuir](#contribuir)
-22. [Colaboradores](#colaboradores)
+3. [Público objetivo y roles](#público-objetivo-y-roles)
+4. [Ecosistema Qualify](#ecosistema-qualify)
+5. [Panel de administración](#panel-de-administración)
+6. [Funcionalidades](#funcionalidades)
+7. [Stack tecnológico](#stack-tecnológico)
+8. [Arquitectura](#arquitectura)
+9. [Estructura de carpetas](#estructura-de-carpetas)
+10. [Guía de inicio rápido](#guía-de-inicio-rápido)
+11. [Configuración](#configuración)
+12. [Comunicación con el backend](#comunicación-con-el-backend)
+13. [Almacenamiento y datos](#almacenamiento-y-datos)
+14. [Permisos](#permisos)
+15. [Seguridad](#seguridad)
+16. [Testing y calidad](#testing-y-calidad)
+17. [Estado de implementación](#estado-de-implementación)
+18. [Versionado y liberación](#versionado-y-liberación)
+19. [Distribución](#distribución)
+20. [Solución de problemas](#solución-de-problemas)
+21. [Hoja de ruta](#hoja-de-ruta)
+22. [Contribuir](#contribuir)
+23. [Licencia](#licencia)
+24. [Colaboradores](#colaboradores)
 
 ---
 
@@ -65,13 +79,14 @@ Este repositorio contiene el **cliente móvil**. El backend (API REST) vive en u
 
 Qualify ofrece una experiencia centrada en tres ejes: **atención**, **ubicación** y **coordinación de servicios de cuidado**. La interfaz se construye una sola vez y se ejecuta en Android, iOS y web a partir de una única base de código.
 
-El contenido actual incluye **datos de demostración**. El archivo `src/data/caregivers.ts` actúa como fuente local de cuidadores mientras no exista una integración completa con la base de datos remota.
+> [!NOTE]
+> El contenido actual incluye **datos de demostración**. El archivo `src/data/caregivers.ts` actúa como fuente local de cuidadores mientras no exista una integración completa con la base de datos remota.
 
 ## Problema que resuelve
 
-Las familias suelen necesitar localizar cuidadores confiables, comparar su información profesional y coordinar los servicios sin disponer de una herramienta centralizada. Por su parte, los cuidadores necesitan administrar su disponibilidad, su perfil profesional y su relación con los clientes.
+Las familias suelen necesitar localizar cuidadores confiables, comparar su información profesional y coordinar los servicios sin disponer de una herramienta centralizada. Los cuidadores, por su parte, necesitan administrar su disponibilidad, su perfil profesional y su relación con los clientes. Además, la plataforma requiere supervisión para garantizar la calidad y la confianza del servicio.
 
-Qualify aborda ambas necesidades con una sola aplicación que reúne:
+Qualify aborda estas necesidades con un único ecosistema que reúne:
 
 - Registro e inicio de sesión por rol.
 - Perfiles de familiares y de cuidadores.
@@ -79,19 +94,81 @@ Qualify aborda ambas necesidades con una sola aplicación que reúne:
 - Ubicación, zonas de servicio y mapas.
 - Solicitudes y consultas de cuidado.
 - Gestión de perfil y comunicación.
+- Supervisión centralizada mediante el panel de administración.
 - Persistencia local y consumo de servicios remotos.
 
-## Público objetivo
+## Público objetivo y roles
 
-| Rol | Necesidad principal |
+| Rol | Necesidad principal | Herramienta |
+| --- | --- | --- |
+| **Familiar** | Encontrar, comparar y contactar cuidadores para una persona mayor; registrar solicitudes de cuidado. | App móvil |
+| **Cuidador** | Publicar su perfil profesional, definir disponibilidad y zona de servicio, y gestionar la relación con las familias. | App móvil |
+| **Administrador** | Tener una vista general de las dos áreas (familiares y cuidadores) y supervisar la operación de la plataforma. | [Panel web](https://cludifyadmin.vercel.app/) |
+| **Desarrolladores y revisores** | Entender, ejecutar y extender un cliente Expo/React Native con arquitectura MVC. | Este repositorio |
+
+## Ecosistema Qualify
+
+Qualify se divide en componentes con responsabilidades separadas:
+
+| Componente | Repositorio / URL | Responsabilidad |
+| --- | --- | --- |
+| **Aplicación móvil** | [Alex-frog064/cludify](https://github.com/Alex-frog064/cludify.git) | Cliente Expo/React Native con interfaces para familiares y cuidadores, navegación, mapas, ubicación, perfiles y consumo de la API. |
+| **Backend / API** | [AdrianXD20/qualify](https://github.com/AdrianXD20/qualify.git) | API REST: usuarios, autenticación, datos de cuidadores y familiares, servicios, ubicación en tiempo real y geocercas. |
+| **Panel de administración** | [cludifyadmin.vercel.app](https://cludifyadmin.vercel.app/) | Vista administrativa general de las dos áreas del sistema. Desplegado en Vercel. |
+
+### Diagrama de arquitectura general
+
+```mermaid
+flowchart LR
+    F["👨‍👩‍👧 Familiar<br/>(App móvil)"]
+    C["🧑‍⚕️ Cuidador<br/>(App móvil)"]
+    A["🛡️ Administrador<br/>(Panel web · Vercel)"]
+    API["⚙️ API REST<br/>Node.js + Express<br/>(Render)"]
+    DB[("🗄️ Supabase<br/>PostgreSQL")]
+    WS["🔌 Socket.IO<br/>Tiempo real"]
+    OSM["🗺️ OpenStreetMap<br/>Teselas"]
+
+    F -- "HTTPS · JWT" --> API
+    C -- "HTTPS · JWT" --> API
+    A -- "HTTPS · JWT" --> API
+    API --> DB
+    API --- WS
+    WS -. "eventos" .-> F
+    WS -. "eventos" .-> C
+    F -.-> OSM
+    C -.-> OSM
+```
+
+> [!NOTE]
+> El diagrama representa el diseño del ecosistema. El detalle de la integración del panel con la API se documenta en su propio repositorio (ver [Panel de administración](#panel-de-administración)).
+
+## Panel de administración
+
+El **panel de administración** es una aplicación web independiente que ofrece una vista general de las dos áreas de Qualify —**familiares** y **cuidadores**— para supervisar el sistema en un solo lugar.
+
+| Campo | Detalle |
 | --- | --- |
-| **Familiar** | Encontrar, comparar y contactar cuidadores para una persona mayor; registrar solicitudes de cuidado. |
-| **Cuidador** | Publicar su perfil profesional, definir disponibilidad y zona de servicio, y gestionar la relación con las familias. |
-| **Desarrolladores y revisores** | Entender, ejecutar y extender un cliente Expo/React Native con arquitectura MVC. |
+| **URL** | [https://cludifyadmin.vercel.app/](https://cludifyadmin.vercel.app/) |
+| **Nombre** | Qualify \| Administración |
+| **Hosting** | Vercel |
+| **Usuarios** | Administradores de la plataforma |
+| **Fuente de datos** | API REST de Qualify (`https://qualify-mo00.onrender.com/api`) |
 
-## Funcionalidades clave
+**Qué permite (visión general)**
 
-**Implementadas en el cliente**
+- Consultar de forma centralizada la información del área de **familiares**.
+- Consultar de forma centralizada la información del área de **cuidadores**.
+- Supervisar la operación general de la plataforma desde el navegador, sin instalar la app móvil.
+
+> [!IMPORTANT]
+> El acceso al panel es exclusivo para administradores. Las credenciales **no** se publican en este repositorio; solicítalas al equipo del proyecto.
+
+> [!NOTE]
+> *Pendiente de completar:* repositorio del panel, stack tecnológico (framework, librerías) y lista detallada de módulos/pantallas. Añádelos aquí cuando estén documentados.
+
+## Funcionalidades
+
+**Implementadas en el cliente móvil**
 
 - Registro e inicio de sesión con interfaces diferenciadas para familiares y cuidadores.
 - Exploración de cuidadores y visualización de perfiles.
@@ -113,16 +190,9 @@ Qualify aborda ambas necesidades con una sola aplicación que reúne:
 - Verificación manual de identidad mediante INE y selfie.
 - Eventos en tiempo real mediante WebSockets (Socket.IO).
 
-## Repositorios del proyecto
+**Provistas por el panel de administración**
 
-Qualify se divide en dos repositorios con responsabilidades separadas:
-
-| Componente | Repositorio | Responsabilidad |
-| --- | --- | --- |
-| Aplicación móvil | [Alex-frog064/cludify](https://github.com/Alex-frog064/cludify.git) | Cliente Expo/React Native con interfaces para familiares y cuidadores, navegación, mapas, ubicación, perfiles y consumo de la API. |
-| Backend/API | [AdrianXD20/qualify](https://github.com/AdrianXD20/qualify.git) | API REST: usuarios, autenticación, datos de cuidadores y familiares, servicios, ubicación en tiempo real y geocercas. |
-
-**Cómo se relacionan.** La aplicación móvil consume la API mediante endpoints REST y puede recibir eventos en tiempo real por Socket.IO. El despliegue actual de la API está disponible en Render.
+- Vista general de las áreas de familiares y cuidadores (ver [Panel de administración](#panel-de-administración)).
 
 ## Stack tecnológico
 
@@ -139,6 +209,7 @@ Qualify se divide en dos repositorios con responsabilidades separadas:
   <img src="https://img.shields.io/badge/Socket.IO-010101?style=flat-square&logo=socketdotio&logoColor=white" alt="Socket.IO">
   <img src="https://img.shields.io/badge/JWT-000000?style=flat-square&logo=jsonwebtokens&logoColor=white" alt="JWT">
   <img src="https://img.shields.io/badge/Render-46E3B7?style=flat-square&logo=render&logoColor=black" alt="Render">
+  <img src="https://img.shields.io/badge/Vercel-000000?style=flat-square&logo=vercel&logoColor=white" alt="Vercel">
 </p>
 
 ### Cliente móvil (este repositorio)
@@ -166,6 +237,14 @@ Qualify se divide en dos repositorios con responsabilidades separadas:
 | Arquitectura | MVC |
 | Despliegue | Render |
 
+### Panel de administración
+
+| Categoría | Tecnología |
+| --- | --- |
+| Tipo | Aplicación web |
+| Despliegue | Vercel |
+| Stack de interfaz | *Pendiente de documentar* |
+
 ## Arquitectura
 
 Qualify adopta una separación basada en **MVC adaptada a React Native**:
@@ -175,6 +254,19 @@ Qualify adopta una separación basada en **MVC adaptada a React Native**:
 | **Model** | Tipos, datos de dominio, repositorios, modelos de respuesta y persistencia. |
 | **View** | Pantallas, componentes reutilizables, widgets y estilos visuales. |
 | **Controller** | Context API, hooks y funciones de coordinación que enlazan los eventos de la interfaz con los servicios. |
+
+```mermaid
+flowchart TB
+    V["View<br/>screens · components · widgets"]
+    CT["Controller<br/>context · hooks"]
+    M["Model<br/>types · data · api"]
+    EXT[("API REST · AsyncStorage")]
+
+    V -- "eventos de usuario" --> CT
+    CT -- "actualiza estado" --> V
+    CT -- "solicita / persiste" --> M
+    M <--> EXT
+```
 
 **Por qué MVC y Context.** Para el alcance actual, React Context y el estado local mantienen una separación suficiente de responsabilidades sin introducir dependencias innecesarias. La arquitectura puede evolucionar hacia Provider, MVVM o BLoC únicamente si el crecimiento del dominio lo requiere.
 
@@ -196,14 +288,16 @@ src/
 └── types.ts      # Contratos y tipos de dominio
 ```
 
-## Instalación y ejecución local
+## Guía de inicio rápido
 
 ### Requisitos previos
 
-- Node.js compatible con Expo SDK 58.
-- npm.
-- Dispositivo físico o emulador Android/iOS.
-- Expo CLI, disponible mediante `npx` (no requiere instalación global).
+| Requisito | Detalle |
+| --- | --- |
+| Node.js | Versión compatible con Expo SDK 58 |
+| npm | Incluido con Node.js |
+| Dispositivo | Físico o emulador Android/iOS |
+| Expo CLI | Disponible vía `npx` (no requiere instalación global) |
 
 ### 1. Clonar el repositorio
 
@@ -232,14 +326,19 @@ npm run ios
 npm run web
 ```
 
-> **Nota sobre módulos nativos.** En Android e iOS, Expo puede requerir una *development build* cuando se utilizan módulos nativos que no están incluidos en Expo Go.
+> [!TIP]
+> En Android e iOS, Expo puede requerir una *development build* cuando se utilizan módulos nativos que no están incluidos en Expo Go.
 
-### Verificación de calidad
+### Scripts disponibles
 
-```bash
-npm run lint
-npx tsc --noEmit
-```
+| Comando | Descripción |
+| --- | --- |
+| `npm start` | Inicia el servidor de desarrollo de Expo. |
+| `npm run android` | Abre la app en Android. |
+| `npm run ios` | Abre la app en iOS. |
+| `npm run web` | Abre la app en el navegador. |
+| `npm run lint` | Ejecuta el análisis estático. |
+| `npx tsc --noEmit` | Verifica los tipos de TypeScript sin generar archivos. |
 
 ## Configuración
 
@@ -259,7 +358,7 @@ La configuración principal de la aplicación es la siguiente:
 
 **Ejecución del backend en local:** *pendiente de completar.* Consultar el [repositorio de la API](https://github.com/AdrianXD20/qualify.git) para los pasos de instalación y las variables que requiere. Mientras tanto, el cliente apunta al despliegue en Render.
 
-## Comunicación con el backend (API y networking)
+## Comunicación con el backend
 
 Los recursos REST del backend se exponen bajo:
 
@@ -267,7 +366,7 @@ Los recursos REST del backend se exponen bajo:
 https://qualify-mo00.onrender.com/api
 ```
 
-El adaptador de autenticación (`src/api/`) implementa solicitudes `fetch` con:
+El adaptador de red (`src/api/`) implementa solicitudes `fetch` con:
 
 - Timeout configurable.
 - Encabezado `Content-Type: application/json`.
@@ -285,6 +384,33 @@ El adaptador de autenticación (`src/api/`) implementa solicitudes `fetch` con:
 | `/auth/recuperar-password` | Solicitud de recuperación de contraseña |
 | `/auth/restablecer-password` | Restablecimiento de contraseña |
 | `/cuidadores/:id/foto` | Foto del cuidador |
+
+**Ejemplo de solicitud autenticada**
+
+```ts
+const response = await fetch(`${API_URL}/usuarios`, {
+  method: 'GET',
+  headers: {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  },
+});
+```
+
+**Flujo de autenticación**
+
+```mermaid
+sequenceDiagram
+    participant U as Usuario
+    participant App as App móvil
+    participant API as API REST
+    U->>App: Correo y contraseña
+    App->>API: POST /auth/login
+    API-->>App: JWT + datos del usuario
+    App->>App: Guarda sesión (AsyncStorage)
+    App->>API: Solicitudes con Bearer Token
+    API-->>App: Datos según el rol
+```
 
 **Protocolos contemplados:** HTTP/HTTPS, REST y WebSocket/Socket.IO para datos en tiempo real.
 
@@ -323,20 +449,23 @@ Prácticas y lineamientos adoptados:
 - Almacenar tokens con mecanismos seguros y aplicar expiración y revocación.
 - Validar entradas tanto en cliente como en servidor.
 - Restringir operaciones por rol y validar la autorización en cada endpoint.
+- Restringir el panel de administración únicamente a usuarios con rol de administrador.
 - Registrar eventos sin incluir contraseñas, tokens ni datos personales innecesarios.
 - Mantener dependencias actualizadas y ejecutar análisis estáticos y dinámicos.
 - Diseñar cada flujo considerando el [OWASP Mobile Top 10](https://owasp.org/www-project-mobile-top-10/): interacción insegura, almacenamiento inseguro, autenticación débil y control de permisos.
 
 **Autenticación.** El backend es la fuente de autorización (JWT). Firebase Authentication se contempla como posible proveedor de identidad, conservando al backend como autoridad de permisos.
 
-## Testing
+**Reporte de vulnerabilidades.** Si encuentras un problema de seguridad, no abras un *issue* público; contacta directamente a los mantenedores (ver [Colaboradores](#colaboradores)).
+
+## Testing y calidad
 
 La estrategia recomendada cubre tres niveles:
 
 | Nivel | Alcance |
 | --- | --- |
 | **Unitarias** | Transformaciones de datos, validaciones, utilidades y llamadas a servicios. |
-| **De widgets/componentes** | Estados de pantallas, componentes condicionales, formularios y accesibilidad. |
+| **De componentes** | Estados de pantallas, componentes condicionales, formularios y accesibilidad. |
 | **De integración** | Autenticación, navegación, permisos, solicitudes, ubicación y persistencia. |
 
 **Estado actual.** Los únicos comandos de verificación disponibles hoy son:
@@ -350,21 +479,22 @@ Antes de una versión estable deben añadirse scripts de prueba en `package.json
 
 ## Estado de implementación
 
-Para evitar ambigüedades, esta tabla distingue lo que ya existe de lo que está definido como estrategia o pendiente.
+Esta tabla distingue lo que ya existe de lo que está definido como estrategia o pendiente.
 
 | Área | Estado | Detalle |
 | --- | --- | --- |
-| Arquitectura MVC | Implementado | Estructura `src/` descrita arriba. |
-| Navegación y pantallas por rol | Implementado | Registro, login, exploración, perfiles y solicitudes. |
-| Consumo de API con Bearer Token | Implementado | Adaptador `fetch` con timeout y manejo de errores. |
-| Mapas y ubicación | Implementado | OpenStreetMap, Leaflet y ubicación del dispositivo. |
-| Cámara y galería | Implementado | Mediante plugins nativos de Expo. |
-| Persistencia local | Implementado | AsyncStorage. |
-| Tiempo real (Socket.IO) | Contemplado | Soportado por el backend; integración en el cliente según avance del proyecto. |
-| Modo offline completo | Planificado | Requiere SQLite o equivalente y sincronización. |
-| Firebase Authentication | Contemplado | Opcional; el backend sigue siendo la fuente de autorización. |
-| Pruebas automatizadas | Pendiente | Solo lint y typecheck disponibles. |
-| Datos reales de cuidadores | Parcial | Se usan datos de demostración en `src/data/caregivers.ts`. |
+| Arquitectura MVC | ✅ Implementado | Estructura `src/` descrita arriba. |
+| Navegación y pantallas por rol | ✅ Implementado | Registro, login, exploración, perfiles y solicitudes. |
+| Consumo de API con Bearer Token | ✅ Implementado | Adaptador `fetch` con timeout y manejo de errores. |
+| Mapas y ubicación | ✅ Implementado | OpenStreetMap, Leaflet y ubicación del dispositivo. |
+| Cámara y galería | ✅ Implementado | Mediante plugins nativos de Expo. |
+| Persistencia local | ✅ Implementado | AsyncStorage. |
+| Panel de administración web | ✅ Desplegado | [cludifyadmin.vercel.app](https://cludifyadmin.vercel.app/). |
+| Datos reales de cuidadores | 🟡 Parcial | Se usan datos de demostración en `src/data/caregivers.ts`. |
+| Tiempo real (Socket.IO) | 🔵 Contemplado | Soportado por el backend; integración en el cliente según avance del proyecto. |
+| Firebase Authentication | 🔵 Contemplado | Opcional; el backend sigue siendo la fuente de autorización. |
+| Modo offline completo | 🔵 Planificado | Requiere SQLite o equivalente y sincronización. |
+| Pruebas automatizadas | 🔴 Pendiente | Solo lint y typecheck disponibles. |
 
 ## Versionado y liberación
 
@@ -400,7 +530,8 @@ La configuración de producción debe habilitar:
 | SHA1 Fingerprint | `81:31:FE:53:9E:17:E3:B4:E1:34:54:55:E9:C7:47:32:0D:6A:8C:E9` |
 | SHA256 Fingerprint | `87:51:CB:F6:7E:82:53:51:D4:01:31:8B:3C:AA:42:A5:23:B0:0A:08:63:4C:2F:76:A0:91:74:76:65:90:1D:D5` |
 
-> **Importante.** Los fingerprints y metadatos anteriores son identificadores públicos de la compilación. **Nunca** se deben publicar contraseñas de keystore, claves privadas ni archivos protegidos.
+> [!WARNING]
+> Los fingerprints y metadatos anteriores son identificadores de la compilación, no secretos. **Nunca** se deben publicar contraseñas de keystore, claves privadas ni archivos protegidos.
 
 ## Distribución
 
@@ -422,28 +553,53 @@ Los artefactos pueden distribuirse mediante:
 
 ### Lista de verificación previa a distribuir
 
-1. Ejecutar lint y typecheck.
-2. Ejecutar pruebas unitarias, de widgets y de integración (cuando existan).
-3. Validar permisos y mapas.
-4. Revisar certificados y fingerprints.
-5. Confirmar variables de entorno y endpoints.
-6. Registrar el changelog y la versión.
+- [ ] Ejecutar lint y typecheck.
+- [ ] Ejecutar pruebas unitarias, de componentes y de integración (cuando existan).
+- [ ] Validar permisos y mapas.
+- [ ] Revisar certificados y fingerprints.
+- [ ] Confirmar variables de entorno y endpoints.
+- [ ] Verificar que la app y el panel de administración apunten a la misma API.
+- [ ] Registrar el changelog y la versión.
 
-## Hoja de ruta pendiente
+## Solución de problemas
 
-- Añadir scripts de prueba a `package.json` y ejecutarlos en CI.
-- Sustituir progresivamente los datos de demostración por datos remotos.
-- Implementar el modo offline con sincronización.
-- Documentar variables de entorno y la ejecución local del backend.
-- Configurar un proveedor de teselas para producción.
+| Síntoma | Posible causa | Solución |
+| --- | --- | --- |
+| La primera petición a la API tarda o falla por *timeout* | El servicio en Render puede estar inactivo y necesitar tiempo para reactivarse. | Espera unos segundos y reintenta. |
+| Un módulo nativo no funciona en Expo Go | El módulo no está incluido en Expo Go. | Usa una *development build* con EAS. |
+| El mapa no carga teselas | Sin conexión o límites del proveedor público de OpenStreetMap. | Verifica la red; para producción, configura un proveedor de teselas dedicado. |
+| La ubicación muestra una zona de demostración | El usuario rechazó el permiso de ubicación. | Concede el permiso en los ajustes del dispositivo. |
+| Error `401` al llamar un endpoint | Token ausente, vencido o inválido. | Vuelve a iniciar sesión para obtener un nuevo JWT. |
+| No puedo entrar al panel de administración | Cuenta sin rol de administrador. | Solicita acceso al equipo del proyecto. |
+
+## Hoja de ruta
+
+- [ ] Añadir scripts de prueba a `package.json` y ejecutarlos en CI.
+- [ ] Sustituir progresivamente los datos de demostración por datos remotos.
+- [ ] Implementar el modo offline con sincronización.
+- [ ] Integrar eventos en tiempo real (Socket.IO) en el cliente.
+- [ ] Documentar variables de entorno y la ejecución local del backend.
+- [ ] Documentar el stack y los módulos del panel de administración.
+- [ ] Configurar un proveedor de teselas para producción.
+
+## Contribuir
+
+¡Las contribuciones son bienvenidas!
+
+1. Abre un *issue* para discutir el cambio propuesto.
+2. Crea una rama a partir de la principal (por ejemplo, `feat/nombre-del-cambio` o `fix/nombre-del-error`).
+3. Realiza tus cambios y verifica la calidad:
+   ```bash
+   npm run lint
+   npx tsc --noEmit
+   ```
+4. Envía un *pull request* con una descripción clara de lo que cambia y por qué.
+
+Se recomienda usar mensajes de commit descriptivos, preferiblemente siguiendo [Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/) (`feat:`, `fix:`, `docs:`, `refactor:`).
 
 ## Licencia
 
 Este proyecto se distribuye bajo la [Licencia MIT](LICENSE).
-
-## Contribuir
-
-¿Quieres contribuir? Abre un *issue* para discutir el cambio y envía un *pull request* con una descripción clara, tras ejecutar `npm run lint` y `npx tsc --noEmit`.
 
 ---
 
