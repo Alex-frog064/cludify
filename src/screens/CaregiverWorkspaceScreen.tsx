@@ -121,10 +121,15 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
 
   useEffect(() => {
     if (!user.token) return;
-    getResumenPagosCuidador(user.token)
-      .then((data) => setResumenPagos(data))
-      .catch(() => {});
-  }, [user.token, servicios.length]);
+    const fetchResumen = () => {
+      getResumenPagosCuidador(user.token)
+        .then((data) => setResumenPagos(data))
+        .catch(() => {});
+    };
+    fetchResumen();
+    const interval = setInterval(fetchResumen, 15000);
+    return () => clearInterval(interval);
+  }, [user.token, servicios.length, tab]);
   const [serviciosLoading, setServiciosLoading] = useState(false);
   const [servicioError, setServicioError] = useState('');
   const [servicioFilter, setServicioFilter] = useState<ServicioFilter>('todos');
