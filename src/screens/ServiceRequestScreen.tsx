@@ -280,7 +280,17 @@ export function ServiceRequestScreen({ caregiver, servicio, token, readOnly = fa
           estado: 'activo',
           estado_pago: 'pendiente',
         }, token);
-        onCreated(mapServicio(response));
+        const mapped = mapServicio(response);
+        try {
+          const intent = await crearPaymentIntent(mapped.id, undefined, token);
+          if (intent?.payment_intent_id) {
+            await confirmarPago(mapped.id, intent.payment_intent_id, token);
+            mapped.estado_pago = 'pagado';
+          }
+        } catch {
+          // Si no hay tarjeta guardada o Stripe no confirma automáticamente, queda pendiente
+        }
+        onCreated(mapped);
       } else {
         setError('Selecciona un paciente para el servicio.');
       }
