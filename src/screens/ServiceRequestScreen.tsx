@@ -9,7 +9,7 @@ import { FormField } from '../components/FormField';
 import { FormNotice } from '../components/FormNotice';
 import { PaymentProgressBar } from '../components/PaymentProgressBar';
 import { StripeCheckoutButton } from '../components/StripeCheckoutButton';
-import { createServicio, getAbuelos, getPagoRecibo, getPagosConfig, updateServicio, type PagoRecibo } from '../api/auth';
+import { confirmarPago, crearPaymentIntent, createServicio, getAbuelos, getPagoRecibo, getPagosConfig, updateServicio, type PagoRecibo } from '../api/auth';
 import { colors , createThemedStyles} from '../theme';
 import type { Caregiver, Servicio } from '../types';
 import { mapServicio } from '../utils/servicio';
