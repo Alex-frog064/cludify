@@ -45,8 +45,16 @@ export async function loadVisibleCaregivers(token: string): Promise<NearbyCaregi
   }
 
   const resultado = new Map<string, NearbyCaregiver>();
+  const cuidadoresPorId = new Map<number, Record<string, unknown>>();
+  for (const raw of cuidadores) {
+    const id = toNumber(raw.id);
+    if (id != null) cuidadoresPorId.set(id, raw);
+  }
+
   for (const item of mapData) {
-    const mapped = mapCaregiver(item);
+    const id = toNumber(item.cuidador_id ?? item.id);
+    const raw = id == null ? undefined : cuidadoresPorId.get(id);
+    const mapped = mapCaregiver(raw ? { ...item, verificado: raw.verificado } : item);
     if (mapped) resultado.set(mapped.id, mapped);
   }
 
