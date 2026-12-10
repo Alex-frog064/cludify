@@ -669,7 +669,7 @@ export function CaregiverWorkspaceScreen({ tab, user, onSelectTab, onSaveLocatio
 
         const persistedItems = persistedNotifications.map((notification): NotificationItem => ({
           id: `server-${notification.id}`,
-          serverId: notification.id,
+          serverId: notification.datos?.derivada === true ? undefined : notification.id,
           readAt: notification.leida_en,
           category: notification.tipo.startsWith('mensaje') ? 'Mensajes' : 'Servicios',
           icon: notification.tipo === 'pago_recibido' ? '$' : notification.tipo === 'servicio_aceptado' ? '✓' : '▣',

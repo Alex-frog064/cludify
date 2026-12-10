@@ -272,9 +272,11 @@ export function SimpleTabScreen({
     if (!notification.leida_en && token) {
       setFamilyNotifications((current) => current.map((item) =>
         item.id === notification.id ? { ...item, leida_en: new Date().toISOString() } : item));
-      void marcarNotificacionLeida(notification.id, token).catch((error) => {
-        setFamilyStatusError(error instanceof Error ? error.message : 'No se pudo marcar el aviso como leído.');
-      });
+      if (notification.datos?.derivada !== true) {
+        void marcarNotificacionLeida(notification.id, token).catch((error) => {
+          setFamilyStatusError(error instanceof Error ? error.message : 'No se pudo marcar el aviso como leído.');
+        });
+      }
     }
     const serviceId = Number(notification.datos?.servicio_id);
     if (Number.isInteger(serviceId) && serviceId > 0) {

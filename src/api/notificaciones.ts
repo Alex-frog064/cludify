@@ -1,4 +1,5 @@
 import { notifyPagosUnauthorized } from './pagos';
+import { getServicios } from './auth';
 
 const API_BASE = 'https://qualify-mo00.onrender.com/api';
 const REQUEST_TIMEOUT_MS = 20000;
@@ -69,8 +70,31 @@ async function request<T>(
   throw new Error('No se pudo completar la solicitud.');
 }
 
-export function getNotificaciones(token: string, onSlow?: () => void) {
-  return request<NotificacionApi[]>('/notificaciones?limite=50', token, 'GET', undefined, onSlow);
+export async function getNotificaciones(token: string, onSlow?: () => void) {
+  const slowTimer = setTimeout(() => onSlow?.(), SLOW_REQUEST_MS);
+  try {
+    const servicios = await getServicios(token);
+    return servicios.map((servicio): NotificacionApi => {
+      const id = Number(servicio.id);
+      const aceptado = servicio.aceptado_por_cuidador === true;
+      const pagado = servicio.estado_pago === 'pagado' || servicio.estado_pago === 'liquidado';
+      return {
+        id,
+        tipo: pagado ? 'pago_recibido' : aceptado ? 'servicio_aceptado' : 'servicio_solicitado',
+        titulo: pagado ? 'Pago confirmado' : aceptado ? 'Solicitud aceptada' : 'Solicitud pendiente',
+        cuerpo: pagado
+          ? `El pago del servicio #${id} fue confirmado.`
+          : aceptado
+            ? `El cuidador aceptó el servicio #${id}. Ya puedes continuar al pago.`
+            : `La solicitud #${id} está esperando la respuesta del cuidador.`,
+        datos: { servicio_id: id, derivada: true },
+        leida_en: null,
+        creado_en: String(servicio.creado_en ?? servicio.inicio ?? new Date().toISOString()),
+      };
+    });
+  } finally {
+    clearTimeout(slowTimer);
+  }
 }
 
 export function marcarNotificacionLeida(id: number, token: string) {
